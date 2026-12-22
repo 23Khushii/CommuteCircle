@@ -17,9 +17,10 @@ import {
 } from 'lucide-react'
 import { Brand, Avatar } from './Account'
 import StopMap from './Map'
-import { matches } from '../shared/trips.js'
-import { Stop, Offer, Summary, Details, cash, active, available, state } from './Rides'
-const defaults = { from: '', to: '', day: '', time: '', type: '', women: false, radius: 3 }
+import { discover } from '../shared/trips.js'
+import { Stop, Offer, Summary, Details, cash, active, state } from './Rides'
+const defaults = { from: '', to: '', day: '', time: '', flexibility: 60, type: '', women: false, radius: 3 }
+const windows = { 0: 'Exact time', 15: '±15 minutes', 30: '±30 minutes', 60: '±1 hour', 120: '±2 hours' }
 function Modal({ children, close, title }) {
   const ref = useRef()
   useEffect(() => {
@@ -48,11 +49,13 @@ export default function Board({ data, config, run, busy, reload }) {
     filter({ ...f, [k]: v })
     select('')
   }
-  const results = rides
-    .filter((r) => active(r) && !r.owner && available(r) > 0 && (!r.mine || r.mine === 'withdrawn'))
-    .map((r) => ({ ...r, match: matches(r, f) }))
-    .filter((r) => r.match)
-    .sort((a, b) => a.match.cost - b.match.cost)
+  const { results, alternative } = mine ? { results: [] } : discover(rides, f)
+  const advancedCount = Number(f.radius !== defaults.radius)
+  const reset = () => {
+    filter(defaults)
+    select('')
+    toggle(false)
+  }
   const trips = rides
     .filter((r) => r.owner || r.mine)
     .sort(
@@ -134,27 +137,35 @@ export default function Board({ data, config, run, busy, reload }) {
             <button
               className="swap"
               aria-label="Swap stops"
-              onClick={() => filter({ ...f, from: f.to, to: f.from })}
+              onClick={() => { filter({ ...f, from: f.to, to: f.from }); select('') }}
             >
               <ArrowLeftRight />
             </button>
             <Stop id="to" value={f.to} set={set} />
-            <label>
+            <label className="travelDay">
               <span>
                 <CalendarDays />
                 Travel date
               </span>
               <input type="date" value={f.day} onChange={(e) => set('day', e.target.value)} />
             </label>
-            <label>
+            <label className="travelTime">
               <span>
                 <Clock3 />
-                Time (IST ±1 hr)
+                Time (IST)
               </span>
               <input type="time" value={f.time} onChange={(e) => set('time', e.target.value)} />
             </label>
+            <label className="flexibility">
+              <span>Flexibility</span>
+              <select value={f.flexibility} onChange={(e) => set('flexibility', Number(e.target.value))}>
+                {Object.entries(windows).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
             <button className="primary" onClick={() => toggle(!more)} aria-expanded={more}>
-              <SlidersHorizontal /> Filters {f.radius !== 3 || f.women ? '•' : ''}
+              <SlidersHorizontal /> Filters{advancedCount > 0 && ' (' + advancedCount + ')'}
             </button>
             {more && (
               <div className="advanced">
@@ -168,16 +179,6 @@ export default function Board({ data, config, run, busy, reload }) {
                     ))}
                   </select>
                 </label>
-                {me.woman && (
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={f.women}
-                      onChange={(e) => set('women', e.target.checked)}
-                    />{' '}
-                    Women only (self-declared)
-                  </label>
-                )}
                 <small>Ranked by straight-line distance to both stops and departure time.</small>
               </div>
             )}
@@ -187,17 +188,30 @@ export default function Board({ data, config, run, busy, reload }) {
           {mine ? (
             <h3>Hosting &amp; riding</h3>
           ) : (
-            <div className="pills">
-              {['', 'Carpool', 'Shared cab'].map((t) => (
-                <button key={t} className={f.type === t ? 'chosen' : ''} onClick={() => set('type', t)}>
-                  {t || 'All rides'}
-                  {t === f.type && <b>{list.length}</b>}
-                </button>
-              ))}
-            </div>
-          )}
-          {!mine && JSON.stringify(f) !== JSON.stringify(defaults) && (
-            <button onClick={() => filter(defaults)}>Reset</button>
+            <>
+              <div className="pills">
+                {['', 'Carpool', 'Shared cab'].map((t) => (
+                  <button
+                    key={t}
+                    aria-pressed={f.type === t}
+                    className={f.type === t ? 'chosen' : ''}
+                    onClick={() => set('type', t)}
+                  >
+                    {t || 'All rides'}
+                    {t === f.type && <b>{list.length}</b>}
+                  </button>
+                ))}
+              </div>
+              {me.woman && (
+                <label className="check womenFilter">
+                  <input type="checkbox" checked={f.women} onChange={(e) => set('women', e.target.checked)} />
+                  Women only (self-declared)
+                </label>
+              )}
+              {JSON.stringify(f) !== JSON.stringify(defaults) && (
+                <button onClick={reset}>Reset filters</button>
+              )}
+            </>
           )}
           <small>
             {mine
@@ -219,6 +233,7 @@ export default function Board({ data, config, run, busy, reload }) {
                     if (!dialog) select(r.id)
                   }}
                 >
+                  {r.match?.route && <span className="routeLabel">{r.match.route}</span>}
                   <Summary r={r} />
                   {r.match && (f.from || f.to || f.time) && (
                     <small>
@@ -257,18 +272,28 @@ export default function Board({ data, config, run, busy, reload }) {
               </article>
             ))}
             {!list.length && (
-              <div className="empty">
+              <div className="empty" role="status">
                 <CarFront />
                 <h3>{mine ? 'No rides yet' : 'No matching rides'}</h3>
-                <p>{mine ? 'Offer a ride or request a seat.' : 'Try other stops or a wider radius.'}</p>
-                <button
-                  className="primary"
-                  onClick={() => {
-                    navigate(false)
-                    filter(defaults)
-                  }}
-                >
-                  {mine ? 'Find a ride' : 'Clear filters'}
+                {alternative ? (
+                  <>
+                    <p>
+                      Nearest departure with your other filters{' '}
+                      <strong>{new Date(alternative.departure).toLocaleString('en-IN', {
+                        timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short',
+                        hour: 'numeric', minute: '2-digit',
+                      })} IST</strong> · {alternative.match.delta} min difference
+                    </p>
+                    <button className="primary" onClick={() => set('time', alternative.match.clock)}>
+                      View rides at {alternative.match.clock} IST
+                    </button>
+                    <button onClick={() => set('time', '')}>Clear time filter</button>
+                  </>
+                ) : (
+                  <p>{mine ? 'Offer a ride or request a seat.' : 'No available rides meet these preferences.'}</p>
+                )}
+                <button className={alternative ? '' : 'primary'} onClick={() => { navigate(false); reset() }}>
+                  {mine ? 'Find a ride' : 'Reset all filters'}
                 </button>
               </div>
             )}

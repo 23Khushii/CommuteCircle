@@ -31,6 +31,15 @@ export default function Account({ config, run, busy }) {
   const [email, setEmail] = useState(''),
     [stage, setStage] = useState('email'),
     [profileToken, setProfileToken] = useState('')
+  function commuter(m) {
+    return (
+      <button key={m.email} disabled={busy} onClick={() => run('/demo', { email: m.email })}>
+        <Avatar name={m.name} />
+        <div>{m.name}<small>{m.community}</small></div>
+        <ArrowUpRight />
+      </button>
+    )
+  }
   function reset() {
     setProfileToken('')
     setStage('email')
@@ -96,18 +105,11 @@ export default function Account({ config, run, busy }) {
             <p>
               Try both sides of a trip. Request Isha’s ride as Anaya, then switch to Isha to approve it.
             </p>
-            <div className="people">
-              {config.demoMembers.map((m) => (
-                <button key={m.email} disabled={busy} onClick={() => run('/demo', { email: m.email })}>
-                  <Avatar name={m.name} />
-                  <div>
-                    {m.name}
-                    <small>{m.community}</small>
-                  </div>
-                  <ArrowUpRight />
-                </button>
-              ))}
-            </div>
+            <div className="people">{config.demoMembers.filter((m) => !m.additional).map(commuter)}</div>
+            <details className="morePeople">
+              <summary>Additional demo hosts</summary>
+              <div className="people">{config.demoMembers.filter((m) => m.additional).map(commuter)}</div>
+            </details>
             <small>Fictional profiles · No email verification in demo mode</small>
           </>
         ) : (

@@ -42,17 +42,48 @@ export const free = (ride) => ride.seats - confirmed(ride).length
 export function split(total, n) {
   return Array.from({ length: n }, (_, i) => Math.floor(total / n) + (i < total % n ? 1 : 0))
 }
-export function matches(ride, filter) {
+function minutes(time) {
+  const [h, m] = time.split(':').map(Number)
+  return h * 60 + m
+}
+
+export function matches(ride, filter, limit = filter.flexibility ?? 60) {
   const { from, to, day, time, type, women, radius } = filter
   const iso = localISO(ride.departure)
   if ((day && !iso.startsWith(day)) || (type && type !== ride.type) || (women && !ride.women))
     return null
   const pickup = from ? km(from, ride.from) : 0
   const drop = to ? km(to, ride.to) : 0
-  const delta = time
-    ? Math.abs(Date.parse(iso + '+05:30') - Date.parse(iso.slice(0, 10) + 'T' + time + '+05:30')) / 60000
-    : 0
-  if (pickup > radius || drop > radius || delta > 60) return null
+  if (pickup > radius || drop > radius) return null
+  const clock = iso.slice(11)
+  const gap = time ? Math.abs(minutes(clock) - minutes(time)) : 0
+  // A dated search stays on that IST date. Undated searches wrap at midnight.
+  const delta = day ? gap : Math.min(gap, 1440 - gap)
+  if (delta > limit) return null
+  const nearby = (from && from !== ride.from) || (to && to !== ride.to)
+  const route = from || to ? (nearby ? 'Nearby route match' : 'Exact route match') : null
   // One km of endpoint difference ranks like ten minutes of time difference.
-  return { pickup, drop, delta, cost: pickup + drop + delta / 10 }
+  return { pickup, drop, delta, clock, route, cost: pickup + drop + delta / 10 }
+}
+
+// Input is already scoped by the server. Only the time threshold differs for alternatives.
+export function discover(rides, filter, now = Date.now()) {
+  const results = []
+  let alternative = null
+  for (const ride of rides) {
+    if (ride.state !== 'open' || Date.parse(ride.departure) <= now || ride.owner ||
+        ride.joined >= ride.seats || (ride.mine && ride.mine !== 'withdrawn')) continue
+    const match = matches(ride, filter, Infinity)
+    if (!match) continue
+    const item = { ...ride, match }
+    if (match.delta <= (filter.flexibility ?? 60)) results.push(item)
+    else if (!alternative || compareAlternatives(item, alternative) < 0) alternative = item
+  }
+  results.sort((a, b) => a.match.cost - b.match.cost || Date.parse(a.departure) - Date.parse(b.departure))
+  return { results, alternative: results.length ? null : alternative }
+}
+
+function compareAlternatives(a, b) {
+  return a.match.delta - b.match.delta || a.match.cost - b.match.cost ||
+    Date.parse(a.departure) - Date.parse(b.departure)
 }
