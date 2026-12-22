@@ -1,5 +1,7 @@
 import { Member, Ride } from './db.js'
-export const demoMembers = [
+import { localISO } from '../shared/trips.js'
+
+const primary = [
   'Anaya Shah',
   'Isha Patil',
   'Kabir Singh',
@@ -14,7 +16,67 @@ export const demoMembers = [
   woman: [0, 1, 4, 6].includes(i),
   community: i >= 6 ? 'Pune College' : 'Studio Pune',
 }))
-export async function seed() {
+const additional = ['Neha Joshi', 'Arjun More', 'Sara Ali', 'Priya Jain', 'Vikram Sen', 'Kiran Rao', 'Aditi Roy', 'Tanvi Mehta']
+export const demoMembers = [
+  ...primary,
+  ...additional.map((name) => ({
+    name,
+    email: name.split(' ')[0].toLowerCase() + '@studio.test',
+    community: 'Studio Pune',
+    woman: ['Neha', 'Sara', 'Priya', 'Aditi', 'Tanvi'].includes(name.split(' ')[0]),
+    additional: true,
+  })),
+]
+
+// Outbound and return times in IST, host email prefix, stops, seats, rupees, cab, women only.
+const timetable = [
+  ['06:00', '16:00', 'neha', 'Wakad', 'Hinjawadi Phase 2', 2, 180, false, true],
+  ['07:00', '17:00', 'arjun', 'Pimpri', 'Baner', 3, 260, false, false],
+  ['08:00', '18:00', 'sara', 'Pashan', 'Kharadi', 2, 440, true, false],
+  ['08:15', '16:15', 'sam', 'Katraj', 'Deccan Gymkhana', 2, 240, false, false],
+  ['08:30', '18:30', 'isha', 'Kothrud Depot', 'Hinjawadi Phase 1', 3, 320, false, false],
+  ['08:45', '18:45', 'kabir', 'Baner', 'Kharadi', 2, 450, true, false],
+  ['09:00', '19:00', 'mira', 'Vanaz Metro', 'Hinjawadi Phase 2', 2, 360, true, true],
+  ['09:15', '19:15', 'rohan', 'Aundh', 'Viman Nagar', 3, 280, false, false],
+  ['09:30', '17:30', 'nisha', 'Pune Station', 'Kothrud Depot', 3, 300, true, false],
+  ['10:00', '20:00', 'priya', 'Shivajinagar', 'Magarpatta', 2, 330, true, true],
+  ['11:00', '21:00', 'dev', 'Kothrud Depot', 'Hinjawadi Phase 1', 1, 210, false, false],
+  ['12:00', '22:00', 'vikram', 'Katraj', 'Hadapsar', 3, 290, false, false],
+  ['13:00', '23:00', 'kiran', 'Balewadi', 'Yerawada', 2, 390, true, false],
+  ['14:00', '18:15', 'aditi', 'Karve Nagar', 'Swargate', 2, 190, false, true],
+  ['15:00', '20:15', 'tanvi', 'Baner', 'Kharadi', 2, 450, true, true],
+]
+
+export function buildDemoSchedule(now) {
+  const rides = []
+  for (let offset = 0; offset <= 3; offset++) {
+    const day = localISO(Number(now) + offset * 86400000).slice(0, 10)
+    for (const [out, back, key, from, to, seats, rs, cab, women] of timetable) {
+      const member = demoMembers.find((m) => m.email.startsWith(key + '@'))
+      for (const time of [out, back]) {
+        const departure = new Date(day + 'T' + time + ':00+05:30')
+        if (departure <= now) continue
+        const pickup = time === out ? from : to
+        rides.push({
+          // One slot per clock time. Preserve legacy date-time keys on upgrades.
+          seed: day + '-' + time,
+          email: member.email,
+          from: pickup,
+          to: time === out ? to : from,
+          departure,
+          seats,
+          fare: rs * 100,
+          type: cab ? 'Shared cab' : 'Carpool',
+          women,
+          meeting: 'Main entrance at ' + pickup,
+        })
+      }
+    }
+  }
+  return rides
+}
+
+export async function seed(now = Date.now()) {
   const users = await Promise.all(
     demoMembers.map((m) =>
       Member.findOneAndUpdate(
@@ -24,41 +86,24 @@ export async function seed() {
       ),
     ),
   )
-  const tomorrow = new Date(Date.now() + 86400000 + 19800000).toISOString().slice(0, 10)
-  const examples = [
-    [1, 'Kothrud Depot', 'Hinjawadi Phase 1', '08:30', 3, 320, false, false],
-    [2, 'Baner', 'Kharadi', '08:45', 2, 450, true, false],
-    [4, 'Vanaz Metro', 'Hinjawadi Phase 2', '09:00', 2, 360, true, true],
-    [3, 'Aundh', 'Viman Nagar', '09:15', 3, 280, false, false],
-    [1, 'Shivajinagar', 'Magarpatta', '10:00', 2, 330, true, true],
-    [5, 'Kothrud Depot', 'Hinjawadi Phase 1', '11:00', 1, 210, false, false],
-    [7, 'Katraj', 'Deccan Gymkhana', '08:15', 2, 240, false, false],
-    [6, 'Pune Station', 'Kothrud Depot', '09:30', 3, 300, true, false],
-  ]
-  for (const [i, from, to, t, seats, rs, cab, women] of examples) {
-    const host = users[i],
-      seed = tomorrow + '-' + t
-    await Ride.updateOne(
-      { seed },
-      {
-        $setOnInsert: {
-          seed,
-          host: host.id,
-          name: host.name,
-          community: host.community,
-          from,
-          to,
-          departure: new Date(tomorrow + 'T' + t + ':00+05:30'),
-          seats,
-          fare: rs * 100,
-          type: cab ? 'Shared cab' : 'Carpool',
-          women,
-          meeting: 'Main entrance at ' + from,
-          requests: [],
-          state: 'open',
+  const hosts = new Map(users.map((m) => [m.email, m]))
+  await Ride.bulkWrite(buildDemoSchedule(now).map(({ email, ...ride }) => {
+    const host = hosts.get(email)
+    return {
+      updateOne: {
+        filter: { seed: ride.seed },
+        update: {
+          $setOnInsert: {
+            ...ride,
+            host: host.id,
+            name: host.name,
+            community: host.community,
+            requests: [],
+            state: 'open',
+          },
         },
+        upsert: true,
       },
-      { upsert: true },
-    )
-  }
+    }
+  }))
 }

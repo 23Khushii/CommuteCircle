@@ -108,3 +108,40 @@ the verified onboarding window.
 No additional dependencies or database migrations were required.
 
 Implementation commit: `93ea062`
+
+## Activity 3 — Ride Discovery and Time-Based Matching
+
+### Pre-merge review and refinements
+
+Before merging, I used Code0 to conduct a read-only review
+of the complete ride discovery implementation.
+
+The review identified five defects and five optional
+improvements, with no critical or high-severity regressions.
+
+I evaluated the findings and prioritized the following changes:
+
+- Corrected outdated README descriptions of ride discovery.
+- Disabled time flexibility when no departure time is selected.
+- Restored default flexibility when clearing departure time.
+- Documented legacy timetable host-assignment limitations.
+- Extended database regression coverage for withdrawn and
+  declined requests, legacy bookings and duplicate prevention.
+
+Existing automatic refresh and map resizing issues were
+identified for a separate reliability improvement.
+
+### Independent verification after refinements
+
+Code0 encountered a MongoDB connection timeout during its
+verification. I independently reran the complete test suite
+against my Docker MongoDB 7 instance.
+
+- 26 tests passed, with zero failures or skipped tests.
+- Production build completed successfully.
+- Extended database preservation assertions passed.
+- Manually verified time selection, clearing, flexibility
+  restoration and alternative departure suggestions.
+- Confirmed unrelated filters remain selected when clearing time.
+
+The refinements were verified before merging the feature.

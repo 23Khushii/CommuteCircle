@@ -5,6 +5,7 @@ import mongoose from 'mongoose'
 import { once } from 'node:events'
 import { makeApp } from '../server/app.js'
 import { Member, Ride } from '../server/db.js'
+import { discover, localISO } from '../shared/trips.js'
 import { seed } from '../server/demo.js'
 
 test('HTTP and MongoDB workflows', { skip: !process.env.TEST_MONGODB_URI }, async (t) => {
@@ -15,7 +16,8 @@ test('HTTP and MongoDB workflows', { skip: !process.env.TEST_MONGODB_URI }, asyn
     await mongoose.disconnect()
   })
   await Promise.all([Member.init(), Ride.init()])
-  await seed()
+  const start = Date.now()
+  await seed(start)
   const secret = randomUUID()
   const serve = async (opts) => {
     const server = makeApp({ secret, ...opts }).listen(0, '127.0.0.1')
@@ -55,6 +57,74 @@ test('HTTP and MongoDB workflows', { skip: !process.env.TEST_MONGODB_URI }, asyn
   const create = async (over = {}) => (await req('trips', { ...trip, ...over }, host)).body
   const act = (r, who, action, target) => req('trips/' + r.id, { action, target }, who)
   const list = async (who) => (await req('trips', undefined, who)).body.rides
+  await t.test('selectable demo hosts, hourly Anaya coverage and scoped results', async () => {
+    const { demoMembers } = (await req('config')).body
+    assert.equal(demoMembers.filter((m) => !m.additional).length, 8)
+    const studio = await list(a)
+    const college = await list(c)
+    const unrestricted = await list(b)
+    assert.ok(college.length && studio.some((r) => r.women))
+    assert.ok(unrestricted.every((r) => !r.women))
+    assert.ok(college.every((r) => !studio.some((s) => s.id === r.id)))
+    for (const m of demoMembers) {
+      const login = await req('demo', { email: m.email })
+      assert.ok(login.cookie)
+      if (m.additional) assert.ok((await list(login.cookie)).some((r) => r.owner))
+    }
+    for (let offset = 1; offset <= 3; offset++) {
+      const day = localISO(start + offset * 86400000).slice(0, 10)
+      const daily = studio.filter((r) => localISO(r.departure).startsWith(day))
+      for (let hour = 6; hour <= 23; hour++) {
+        const time = String(hour).padStart(2, '0') + ':00'
+        assert.ok(discover(daily, { day, time, flexibility: 0 }, start).results.length, day + time)
+      }
+      assert.ok(daily.some((r) => r.name === 'Isha Patil' && r.fare === 32000 &&
+        r.seats === 3 && localISO(r.departure).endsWith('08:30')))
+    }
+  })
+  await t.test('reseed preserves bookings, closures, history and user rides across rollover', async () => {
+    const day = localISO(start + 86400000).slice(0, 10)
+    const get = (time) => Ride.findOne({ seed: day + '-' + time })
+    const booked = await get('08:30')
+    for (const who of [a, b]) assert.equal((await act(booked, who, 'request')).status, 200)
+    const first = (await get('08:30')).requests[0]
+    assert.equal((await act(booked, host, 'accept', first.member)).status, 200)
+    assert.equal((await act(await get('18:30'), host, 'cancel')).status, 200)
+    // Recreate the previous timetable's Isha-hosted slot in the isolated test database.
+    const legacy = await get('10:00')
+    legacy.host = booked.host
+    legacy.name = booked.name
+    await legacy.save()
+    const neha = await sign('neha')
+    for (const who of [a, await sign('mira'), neha])
+      assert.equal((await act(legacy, who, 'request')).status, 200)
+    const [accepted, declined, withdrawn] = (await get('10:00')).requests
+    assert.equal((await act(legacy, host, 'accept', accepted.member)).status, 200)
+    assert.equal((await act(legacy, host, 'decline', declined.member)).status, 200)
+    assert.equal((await act(legacy, neha, 'withdraw')).status, 200)
+
+    const history = await get('07:00')
+    history.departure = new Date(start - 60000)
+    history.state = 'completed'
+    await history.save()
+    await create()
+    const snapshot = () => Ride.find().sort({ _id: 1 }).lean()
+    const before = await snapshot()
+    await seed(start)
+    assert.deepEqual(await snapshot(), before)
+    await seed(start + 86400000)
+    await seed(start + 86400000)
+    assert.equal(await Ride.countDocuments({ seed: legacy.seed }), 1)
+    const retained = await get('10:00')
+    assert.equal(retained.host, booked.host)
+    assert.equal(retained.name, 'Isha Patil')
+    assert.deepEqual(
+      retained.requests.map((q) => [q.member, q.state]),
+      [[accepted.member, 'accepted'], [declined.member, 'declined'], [withdrawn.member, 'withdrawn']],
+    )
+    assert.equal(await Ride.countDocuments(), before.length + 30)
+    assert.deepEqual(await Ride.find({ _id: { $in: before.map((r) => r._id) } }).sort({ _id: 1 }).lean(), before)
+  })
   await t.test('session and tenant rules', async () => {
     assert.equal((await req('trips')).status, 401)
     assert.equal((await req('trips', undefined, a + 'x')).status, 401)
@@ -117,6 +187,7 @@ test('HTTP and MongoDB workflows', { skip: !process.env.TEST_MONGODB_URI }, asyn
   }
   await t.test('uniform code response and existing member sign-in', async () => {
     const { email, mail, request, verify } = await auth('existing')
+    assert.deepEqual((await mail('config')).body.demoMembers, [])
     await Member.create({ email, name: 'Sam', community: 'example.org', woman: true })
     assert.equal((await mail('demo', { email })).status, 401)
     assert.equal((await mail('code', { email: 'a@bad.example.org' })).status, 400)

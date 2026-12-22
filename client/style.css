@@ -232,7 +232,7 @@ article,
 }
 .search {
   display: grid;
-  grid-template-columns: 1fr auto 1fr 0.78fr 0.72fr auto;
+  grid-template-columns: 1fr auto 1fr 140px 118px 120px auto;
   align-items: center;
   padding: 17px 22px;
   gap: 16px;
@@ -272,9 +272,14 @@ select {
   height: 26px;
   font-weight: 610;
 }
-.search label:nth-child(4),
-.search label:nth-child(5) {
-  padding-left: 21px;
+.flexibility select:disabled {
+  background: #f0f3f1;
+  color: #566c67;
+  cursor: not-allowed;
+}
+.travelDay,
+.travelTime {
+  padding-left: 10px;
   border-left: 1px solid var(--line);
 }
 .search .lucide,
@@ -638,23 +643,50 @@ form,
 .people small {
   font-weight: 450;
 }
-@media (max-width: 970px) {
-  .bar {
-    gap: 12px;
-  }
+.listbar, .pills {
+  flex-wrap: wrap;
+}
+.womenFilter, .morePeople summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+.womenFilter:has(:checked), .routeLabel {
+  color: #08604f;
+  font-weight: 650;
+}
+.routeLabel {
+  display: inline-block;
+  background: #e1f5ec;
+  border-radius: 16px;
+  padding: 4px 10px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+.morePeople {
+  margin-bottom: 14px;
+}
+.morePeople .people {
+  margin-top: 8px;
+}
+:focus-visible {
+  outline: 3px solid #08765f;
+  outline-offset: 3px;
+}
+@media (max-width: 1100px) {
   .search {
     grid-template-columns: 1fr auto 1fr;
   }
-  .search label:nth-child(4),
-  .search label:nth-child(5) {
+  .travelDay, .travelTime {
     padding: 0;
     border: 0;
   }
-  .search label:nth-child(5) {
+  .travelTime, .search .primary {
     grid-column: 3;
   }
-  .search .primary {
-    grid-column: 1/-1;
+}
+@media (max-width: 970px) {
+  .bar {
+    gap: 12px;
   }
   .columns {
     grid-template-columns: 1fr 1fr;
@@ -805,6 +837,17 @@ form,
   }
   dialog {
     padding: 18px;
+  }
+}
+@media (max-width: 420px) {
+  .search .primary {
+    grid-column: 3;
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .travelDay, .travelTime {
+    grid-column: 1/-1;
   }
 }
 @media (max-width: 380px) {
