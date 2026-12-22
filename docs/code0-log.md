@@ -31,3 +31,80 @@ These checks covered the visible demo workflow. They did not independently estab
 ### Outcome
 
 The review established a baseline for the ride workflow and identified authentication privacy as the first fix to investigate. This activity did not change application code. The reported defects remained open at the end of the review.
+
+## Activity 2 — Authentication Privacy and Secure Profile Onboarding
+
+### Objective
+
+Resolve three authentication issues identified during the
+initial architectural review.
+
+- Account registration status was exposed before email verification.
+- Invalid profile details consumed an otherwise valid OTP.
+- Display names containing only punctuation were accepted.
+
+### How I Used Code0
+
+I asked Code0 to inspect the authentication lifecycle and propose
+a minimal implementation plan before modifying the source code.
+
+Code0 proposed separating email verification from profile creation
+using a temporary, single-use onboarding token.
+
+I requested two additional refinements.
+
+- A fresh five-minute profile completion window after successful
+  OTP verification.
+- Isolated authentication tests to preserve production rate limits.
+
+Code0 implemented the approved changes across the authentication
+API, React components and regression tests.
+
+### Implementation
+
+- Uniform OTP request responses for approved email addresses.
+- Single-use verification and profile completion tokens.
+- Unicode-aware display-name validation.
+- Server-derived community membership.
+- Protection against concurrent token reuse.
+- Preservation of existing demo authentication.
+
+### Independent Verification
+
+Code0 initially encountered a MongoDB connectivity limitation
+and completed its tests using a temporary MongoDB instance.
+
+I independently verified the implementation against the project's
+Docker Compose MongoDB 7 instance on port 27019.
+
+Commands executed:
+
+    docker compose up -d --pull never
+    docker compose ps
+    $env:TEST_MONGODB_URI="mongodb://127.0.0.1:27019"
+    npm.cmd test
+    npm.cmd run build
+    git diff --check
+
+Results:
+
+- 19 automated tests passed.
+- 0 failures.
+- 0 skipped tests.
+- Production build completed successfully.
+- Git whitespace checks passed.
+- Existing demo ride discovery remained accessible.
+
+Authentication integration tests used mocked email delivery.
+Live SMTP delivery was not independently verified.
+
+### Outcome
+
+The revised authentication flow prevents premature disclosure
+of registration status and allows users to correct invalid
+profile information without requesting another OTP during
+the verified onboarding window.
+
+No additional dependencies or database migrations were required.
+
+Implementation commit: `93ea062`
