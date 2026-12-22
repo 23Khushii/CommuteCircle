@@ -18,7 +18,9 @@ npm.cmd run demo
 
 Open [CommuteCircle](http://127.0.0.1:5100). The demo uses a dedicated MongoDB database on port 27019. If mongo:7 is already cached, Docker also accepts `docker compose up -d --pull never`. For macOS or Linux, use npm in place of npm.cmd and set the test variable with export. Run commands from the project root. Use Ctrl+C to stop Node and `docker compose down` to stop MongoDB. The volume persists.
 
-Setup installs locked dependencies and builds the React client. Rebuild after frontend changes with `npm run build` and refresh. Restart Node after server changes. PORT can override 5100. Demo sign-ins expire on restart, while the data remains. New sample departures for the following day are inserted once per IST date.
+Setup installs locked dependencies and builds the React client. Rebuild after frontend changes with `npm run build` and refresh. Restart Node after server changes. PORT can override 5100. Demo sign-ins expire on restart, while the data remains. On startup, demo mode adds missing future departures for the rest of today and the next three complete IST calendar days. Each complete day has 30 scheduled departures across both communities.
+
+Reseeding preserves existing rides, hosts and bookings. In older demo databases, the 10:00 outbound ride may still belong to Isha while Priya hosts the 20:00 return.
 
 ## Two-minute tour
 
@@ -34,7 +36,11 @@ Setup installs locked dependencies and builds the React client. Rebuild after fr
 
 ## How matching and expenses work
 
-- Search uses 22 approximate Pune stops. The pickup and drop-off must each be inside the selected radius, default 3 km. Zero means exact stop. A time filter accepts departures within 60 minutes on the same local clock day, with an optional IST date filter. The lower the sum of the two straight-line distances in km plus time difference in minutes divided by ten, the higher the rank. Unselected fields add zero. Equal ranks use earlier departure first.
+- Search uses 22 approximate Pune stops. The pickup and drop-off must each be inside the selected radius, default 3 km. Zero means exact stop. The lower the sum of the two straight-line distances in km plus time difference in minutes divided by ten, the higher the rank. Unselected fields add zero. Equal ranks use earlier departure first.
+- Select a departure time in IST to enable flexibility. Choose exact time, ±15 minutes, ±30 minutes, ±60 minutes (the default) or ±120 minutes. Both boundaries count. Clearing the time restores the default.
+- Without a date, searches wrap around midnight, so 23:50 and 00:10 are 20 minutes apart. Selecting a date limits results to that IST calendar day and disables wrapping.
+- Eligible members can toggle **Women only (self-declared)** independently of the vehicle filter.
+- If no rides match the time window, the board suggests the nearest available departure that meets all other filters, when one exists. View rides at that time or clear just the time filter.
 - The illustrated diagram works offline after setup. Its background is decorative. The optional online street layer loads [OpenStreetMap](https://www.openstreetmap.org/copyright) tiles in Leaflet. It sends tile requests to the provider. The dashed line shows point-to-point distance, not road directions or actual detours.
 - One seat per member. Pending requests leave capacity unchanged. A host approves or declines each request. Withdrawing before departure frees a confirmed seat. The host can cancel an open trip or complete it after departure.
 - The host enters total trip cost. Confirmed participants include the host. Integer division in paise assigns the remainder one paisa at a time, starting with the host, then confirmed riders in request order. A full-ride estimate can differ from the current amount. Estimated savings sum each completed ride's total minus the member's share, assuming they would have paid the full cost alone.

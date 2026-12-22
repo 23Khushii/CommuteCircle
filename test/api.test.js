@@ -90,6 +90,19 @@ test('HTTP and MongoDB workflows', { skip: !process.env.TEST_MONGODB_URI }, asyn
     const first = (await get('08:30')).requests[0]
     assert.equal((await act(booked, host, 'accept', first.member)).status, 200)
     assert.equal((await act(await get('18:30'), host, 'cancel')).status, 200)
+    // Recreate the previous timetable's Isha-hosted slot in the isolated test database.
+    const legacy = await get('10:00')
+    legacy.host = booked.host
+    legacy.name = booked.name
+    await legacy.save()
+    const neha = await sign('neha')
+    for (const who of [a, await sign('mira'), neha])
+      assert.equal((await act(legacy, who, 'request')).status, 200)
+    const [accepted, declined, withdrawn] = (await get('10:00')).requests
+    assert.equal((await act(legacy, host, 'accept', accepted.member)).status, 200)
+    assert.equal((await act(legacy, host, 'decline', declined.member)).status, 200)
+    assert.equal((await act(legacy, neha, 'withdraw')).status, 200)
+
     const history = await get('07:00')
     history.departure = new Date(start - 60000)
     history.state = 'completed'
@@ -100,6 +113,15 @@ test('HTTP and MongoDB workflows', { skip: !process.env.TEST_MONGODB_URI }, asyn
     await seed(start)
     assert.deepEqual(await snapshot(), before)
     await seed(start + 86400000)
+    await seed(start + 86400000)
+    assert.equal(await Ride.countDocuments({ seed: legacy.seed }), 1)
+    const retained = await get('10:00')
+    assert.equal(retained.host, booked.host)
+    assert.equal(retained.name, 'Isha Patil')
+    assert.deepEqual(
+      retained.requests.map((q) => [q.member, q.state]),
+      [[accepted.member, 'accepted'], [declined.member, 'declined'], [withdrawn.member, 'withdrawn']],
+    )
     assert.equal(await Ride.countDocuments(), before.length + 30)
     assert.deepEqual(await Ride.find({ _id: { $in: before.map((r) => r._id) } }).sort({ _id: 1 }).lean(), before)
   })

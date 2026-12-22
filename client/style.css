@@ -272,6 +272,11 @@ select {
   height: 26px;
   font-weight: 610;
 }
+.flexibility select:disabled {
+  background: #f0f3f1;
+  color: #566c67;
+  cursor: not-allowed;
+}
 .travelDay,
 .travelTime {
   padding-left: 10px;

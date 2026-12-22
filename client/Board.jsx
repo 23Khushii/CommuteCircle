@@ -46,7 +46,9 @@ export default function Board({ data, config, run, busy, reload }) {
     [selected, select] = useState(''),
     [more, toggle] = useState(false)
   const set = (k, v) => {
-    filter({ ...f, [k]: v })
+    const next = { ...f, [k]: v }
+    if (k === 'time' && !v) next.flexibility = defaults.flexibility
+    filter(next)
     select('')
   }
   const { results, alternative } = mine ? { results: [] } : discover(rides, f)
@@ -158,7 +160,12 @@ export default function Board({ data, config, run, busy, reload }) {
             </label>
             <label className="flexibility">
               <span>Flexibility</span>
-              <select value={f.flexibility} onChange={(e) => set('flexibility', Number(e.target.value))}>
+              <select
+                disabled={!f.time}
+                title={f.time ? undefined : 'Select a departure time to enable flexibility'}
+                value={f.flexibility}
+                onChange={(e) => set('flexibility', Number(e.target.value))}
+              >
                 {Object.entries(windows).map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
