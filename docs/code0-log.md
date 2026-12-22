@@ -111,65 +111,37 @@ Implementation commit: `93ea062`
 
 ## Activity 3 — Ride Discovery and Time-Based Matching
 
-### Problem identified
+### Pre-merge review and refinements
 
-During manual testing, I noticed that selecting certain departure
-times produced empty results because the demo timetable contained
-limited departures. The women-only preference was also difficult
-to discover because it was hidden within advanced filters.
+Before merging, I used Code0 to conduct a read-only review
+of the complete ride discovery implementation.
 
-### How I used Code0
+The review identified five defects and five optional
+improvements, with no critical or high-severity regressions.
 
-I used Code0 to inspect the existing ride discovery logic,
-demo data generation and filtering behaviour.
+I evaluated the findings and prioritized the following changes:
 
-I requested improvements that would preserve existing bookings,
-community restrictions and geographical matching logic.
+- Corrected outdated README descriptions of ride discovery.
+- Disabled time flexibility when no departure time is selected.
+- Restored default flexibility when clearing departure time.
+- Documented legacy timetable host-assignment limitations.
+- Extended database regression coverage for withdrawn and
+  declined requests, legacy bookings and duplicate prevention.
 
-Code0 assisted with:
+Existing automatic refresh and map resizing issues were
+identified for a separate reliability improvement.
 
-- Generating a deterministic timetable covering remaining departures
-  today and three upcoming IST calendar days.
-- Expanding the demo timetable to 30 scheduled rides per complete day.
-- Supporting exact-time searches and configurable time flexibility.
-- Handling midnight boundaries for dated and undated searches.
-- Making the women-only preference independently accessible.
-- Distinguishing exact and nearby route matches.
-- Suggesting alternative departures when no matching time is available.
-- Adding regression tests for filtering and booking preservation.
+### Independent verification after refinements
 
-### Independent verification
+Code0 encountered a MongoDB connection timeout during its
+verification. I independently reran the complete test suite
+against my Docker MongoDB 7 instance.
 
-I independently ran the test suite against MongoDB 7 using Docker
-and completed a production build.
-
-- 26 automated tests passed.
-- Zero failures and zero skipped tests.
+- 26 tests passed, with zero failures or skipped tests.
 - Production build completed successfully.
-- Git whitespace checks passed.
+- Extended database preservation assertions passed.
+- Manually verified time selection, clearing, flexibility
+  restoration and alternative departure suggestions.
+- Confirmed unrelated filters remain selected when clearing time.
 
-I also manually verified:
-
-- Additional demo profile selection.
-- Ride availability across different departure hours.
-- Exact and nearby route matching.
-- Combined women-only and vehicle filters.
-- Alternative departure suggestions.
-- Preservation of existing bookings.
-- Responsive behaviour on mobile screens.
-
-### Outcome
-
-Ride discovery became more useful across different commute times.
-Users can adjust their departure flexibility and discover nearby
-alternatives while retaining their existing preferences.
-
-Existing bookings and ride history are preserved during demo
-data regeneration.
-
-### Limitations
-
-Demo departures are simulated. Geographic matching uses straight-line
-distance between predefined stops. Actual road travel times may differ.
-Hourly availability depends on the selected route, community,
-eligibility and remaining seat capacity.
+The refinements were verified before merging the feature.
