@@ -59,7 +59,7 @@ function App() {
     try {
       const value = await api(url, body)
       done?.(value)
-      if (url !== '/code' && url !== '/logout') await load()
+      if (url !== '/code' && url !== '/logout' && !value.profileRequired) await load()
       if (message) notify(message)
     } catch (e) {
       if (e.status === 409 || e.status === 401) await load()

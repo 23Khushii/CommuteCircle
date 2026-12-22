@@ -101,22 +101,108 @@ test('HTTP and MongoDB workflows', { skip: !process.env.TEST_MONGODB_URI }, asyn
     assert.equal((await act(r, host, 'cancel')).status, 200)
     assert.equal((await act(r, b, 'request')).status, 409)
   })
-  await t.test('approved email domains, one-time code, no demo access in email mode', async () => {
-    let code
+  // Fresh app per scenario isolates the real rate limiters and mock inbox.
+  async function auth(id) {
+    const email = id + '@example.org'
+    const inbox = new Map()
     const mail = await serve({
       domains: ['example.org'],
-      sendCode: async (_, v) => {
-        code = v
-      },
+      sendCode: async (to, code) => inbox.set(to, code),
     })
-    const email = 'a@example.org'
+    const request = () => mail('code', { email })
+    const verify = () => mail('verify', { email, code: inbox.get(email) })
+    const profile = (profileToken, name, extra = {}) =>
+      mail('profile', { profileToken, name, woman: false, ...extra })
+    return { email, mail, request, verify, profile }
+  }
+  await t.test('uniform code response and existing member sign-in', async () => {
+    const { email, mail, request, verify } = await auth('existing')
+    await Member.create({ email, name: 'Sam', community: 'example.org', woman: true })
     assert.equal((await mail('demo', { email })).status, 401)
     assert.equal((await mail('code', { email: 'a@bad.example.org' })).status, 400)
-    assert.equal((await mail('code', { email })).status, 200)
-    assert.equal((await mail('verify', { email, code: 'invalid' })).status, 401)
-    const { cookie } = await mail('verify', { email, code, name: 'Sam' })
-    assert.ok(cookie)
-    assert.equal((await mail('trips', undefined, cookie)).body.me.community, 'example.org')
-    assert.equal((await mail('verify', { email, code })).status, 401)
+    const existing = await request()
+    assert.deepEqual(existing, await mail('code', { email: 'new@example.org' }))
+    assert.deepEqual(existing, { status: 200, body: { ok: true }, cookie: undefined })
+    const login = await verify()
+    assert.ok(login.cookie)
+    assert.deepEqual((await mail('trips', undefined, login.cookie)).body.me,
+      { name: 'Sam', community: 'example.org', woman: true })
+    assert.equal((await verify()).status, 401)
+  })
+  await t.test('invalid profile can be corrected without another OTP', async () => {
+    const { email, mail, request, verify, profile } = await auth('correction')
+    await request()
+    const result = await verify()
+    const token = result.body.profileToken
+    assert.equal(result.body.profileRequired, true)
+    assert.ok(token)
+    assert.equal(result.cookie, undefined)
+    assert.equal((await mail('trips')).status, 401)
+    assert.equal((await verify()).status, 401)
+    const invalid = ['--', '...', "''", '   ', '\u0301\u0301', '123', 'Alex12', 42, ['Sam'], 'A', 'A'.repeat(41)]
+    for (const name of invalid) assert.equal((await profile(token, name)).status, 400)
+    assert.equal((await profile(token, 'Sam', { woman: 'true' })).status, 400)
+    assert.equal(await Member.exists({ email }), null)
+    const login = await profile(token, '  Jose\u0301   Garci\u0301a ', {
+      email: 'other@example.org', community: 'other', woman: true,
+    })
+    assert.ok(login.cookie)
+    assert.deepEqual((await mail('trips', undefined, login.cookie)).body.me,
+      { name: 'Jos\u00e9 Garc\u00eda', community: 'example.org', woman: true })
+    assert.ok(await Member.exists({ email }))
+    assert.equal((await profile(token, 'Sam')).status, 401)
+  })
+  await t.test('international names and length boundaries', async () => {
+    const names = ['李明', 'खुशी साहू', 'محمد علي', "O'Connor", 'O’Connor', 'Anne-Marie', 'A'.repeat(40)]
+    for (const [i, name] of names.entries()) {
+      const { request, verify, profile } = await auth('name' + i)
+      await request()
+      assert.ok((await profile((await verify()).body.profileToken, name)).cookie)
+    }
+  })
+  await t.test('concurrent verification and profile completion each succeed once', async () => {
+    const { email, request, verify, profile } = await auth('race')
+    await request()
+    const race = async (submit) => {
+      const results = await Promise.all([submit(), submit()])
+      assert.deepEqual(results.map((r) => r.status).sort(), [200, 401])
+      return results.find((r) => r.status === 200)
+    }
+    const token = (await race(verify)).body.profileToken
+    assert.ok((await race(() => profile(token, 'Sam'))).cookie)
+    assert.equal(await Member.countDocuments({ email }), 1)
+  })
+  await t.test('resend cooldown, five attempts and ten-minute expiry', async (ctx) => {
+    const { email, mail, request, verify } = await auth('limits')
+    let now = Date.now()
+    ctx.mock.method(Date, 'now', () => now)
+    await request()
+    assert.equal((await request()).status, 429)
+    for (let i = 0; i < 5; i++)
+      assert.equal((await mail('verify', { email, code: 'invalid' })).status, 401)
+    assert.equal((await verify()).status, 401)
+    now += 61000
+    assert.equal((await request()).status, 200)
+    now += 600000
+    assert.equal((await verify()).status, 401)
+  })
+  await t.test('fresh five-minute profile lifetime and replacement invalidation', async (ctx) => {
+    const { request, verify, profile } = await auth('lifetime')
+    let now = Date.now()
+    ctx.mock.method(Date, 'now', () => now)
+    await request()
+    now += 599000
+    const first = (await verify()).body.profileToken
+    now += 299999
+    assert.equal((await profile(first, '--')).status, 400)
+    now++
+    assert.equal((await profile(first, 'Sam')).status, 401)
+    await request()
+    const second = (await verify()).body.profileToken
+    assert.ok(second)
+    now += 61000
+    assert.equal((await request()).status, 200)
+    assert.equal((await profile(second, 'Sam')).status, 401)
+    assert.ok((await profile((await verify()).body.profileToken, 'Sam')).cookie)
   })
 })

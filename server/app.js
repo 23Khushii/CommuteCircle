@@ -2,7 +2,7 @@ import express from 'express'
 import cookieParser from 'cookie-parser'
 import { rateLimit } from 'express-rate-limit'
 import jwt from 'jsonwebtoken'
-import { randomInt } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { Member, Ride } from './db.js'
 import { ensure, validRide, change, present } from './rides.js'
 import { demoMembers } from './demo.js'
@@ -58,46 +58,69 @@ export function makeApp({ demo = false, secret, domains = [], sendCode }) {
       )
       return email
     }
+    const profiles = new Map()
+    function displayName(value) {
+      const name = typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/gu, ' ') : ''
+      ensure(
+        /\p{L}/u.test(name) && /^[\p{L}\p{M} .'’-]{2,40}$/u.test(name),
+        'Enter a name of 2 to 40 characters with at least one letter.',
+      )
+      return name
+    }
     app.post('/api/code', limit, async (req, res) => {
       const email = address(req.body.email)
       const now = Date.now()
-      for (const [k, v] of codes) if (v.expires < now) codes.delete(k)
+      for (const [k, v] of codes) if (v.expires <= now) codes.delete(k)
+      for (const [k, v] of profiles) if (v.expires <= now) profiles.delete(k)
       ensure(
         !codes.has(email) || now - codes.get(email).created > 60000,
         'Wait a minute before requesting another code.',
         429,
       )
       const code = String(randomInt(100000, 1000000))
-      codes.set(email, { code, created: now, expires: now + 600000, left: 5 })
+      const entry = { created: now, expires: now + 600000, left: 5 }
+      codes.set(email, entry)
       try {
         await sendCode(email, code)
       } catch {
-        codes.delete(email)
+        if (codes.get(email) === entry) codes.delete(email)
         ensure(false, 'Email delivery failed. Check SMTP configuration.', 503)
       }
-      res.json({ existing: !!(await Member.exists({ email })) })
+      if (codes.get(email) === entry) {
+        for (const [key, profile] of profiles) if (profile.email === email) profiles.delete(key)
+        entry.code = code
+      }
+      res.json({ ok: true })
     })
     app.post('/api/verify', limit, async (req, res) => {
-      const email = address(req.body.email),
-        entry = codes.get(email)
+      const email = address(req.body.email)
+      const entry = codes.get(email)
+      const now = Date.now()
       ensure(
-        entry && entry.expires > Date.now() && entry.left-- > 0 && entry.code === req.body.code,
+        entry?.code && entry.expires > now && entry.left-- > 0 && entry.code === req.body.code,
         'Invalid or expired code.',
         401,
       )
-      codes.delete(email)
-      let m = await Member.findOne({ email })
-      if (!m) {
-        const name = String(req.body.name || '').trim()
-        ensure(/^[\p{L}\p{M} .'-]{2,40}$/u.test(name), 'Enter a valid name.')
-        m = await Member.create({
-          name,
-          email,
-          community: email.split('@')[1],
-          woman: req.body.woman === true,
-        })
-      }
-      signIn(res, m)
+      // Consume before yielding, retaining the timestamp for the resend cooldown.
+      delete entry.code
+      const member = await Member.findOne({ email })
+      if (member) return signIn(res, member)
+      ensure(codes.get(email) === entry, 'Request a new code.', 401)
+      const profileToken = randomBytes(32).toString('hex')
+      profiles.set(profileToken, { email, expires: now + 300000 })
+      res.json({ profileRequired: true, profileToken })
+    })
+    app.post('/api/profile', limit, async (req, res) => {
+      const { profileToken, woman = false } = req.body
+      const profile = profiles.get(profileToken)
+      ensure(profile && profile.expires > Date.now(), 'Start over and request a new code.', 401)
+      const name = displayName(req.body.name)
+      ensure(typeof woman === 'boolean', 'Invalid eligibility declaration.')
+      // Input errors are retryable. Only one request can reach the database.
+      profiles.delete(profileToken)
+      const { email } = profile
+      const member = await Member.create({ name, email, community: email.split('@')[1], woman })
+      signIn(res, member)
     })
   }
   app.post('/api/logout', (req, res) => res.clearCookie('commute', cookie).json({ ok: true }))

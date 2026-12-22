@@ -29,12 +29,27 @@ export function Avatar({ name }) {
 }
 export default function Account({ config, run, busy }) {
   const [email, setEmail] = useState(''),
-    [verify, setVerify] = useState(null)
+    [stage, setStage] = useState('email'),
+    [profileToken, setProfileToken] = useState('')
+  function reset() {
+    setProfileToken('')
+    setStage('email')
+  }
   function submit(e) {
     e.preventDefault()
     const fields = Object.fromEntries(new FormData(e.currentTarget))
-    if (!verify) run('/code', { email }, setVerify)
-    else run('/verify', { email, ...fields, woman: fields.woman === 'on' })
+    if (stage === 'email') {
+      run('/code', { email }, () => setStage('code'))
+    } else if (stage === 'code') {
+      run('/verify', { email, code: fields.code }, (result) => {
+        if (result.profileRequired) {
+          setProfileToken(result.profileToken)
+          setStage('profile')
+        }
+      })
+    } else {
+      run('/profile', { profileToken, name: fields.name, woman: fields.woman === 'on' }, reset)
+    }
   }
   return (
     <main className="login">
@@ -96,22 +111,22 @@ export default function Account({ config, run, busy }) {
             <small>Fictional profiles · No email verification in demo mode</small>
           </>
         ) : (
-          <form onSubmit={submit}>
+          <form key={stage} onSubmit={submit}>
             <ShieldCheck size={36} />
-            <h2>{verify ? 'Check your email' : 'Join your circle'}</h2>
-            <p>
-              {verify
-                ? 'Enter the 6-digit code sent to ' + email
-                : 'Use your work or college email. Approved domains include ' +
-                  config.domains.join(', ')}
-            </p>
-            {!verify ? (
-              <label>
-                Email address
-                <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-              </label>
-            ) : (
+            {stage === 'email' && (
               <>
+                <h2>Join your circle</h2>
+                <p>Use your work or college email. Approved domains include {config.domains.join(', ')}</p>
+                <label>
+                  Email address
+                  <input type="email" required disabled={busy} value={email} onChange={(e) => setEmail(e.target.value)} />
+                </label>
+              </>
+            )}
+            {stage === 'code' && (
+              <>
+                <h2>Check your email</h2>
+                <p>Enter the 6-digit code sent to {email}</p>
                 <label>
                   Sign-in code
                   <input
@@ -122,25 +137,27 @@ export default function Account({ config, run, busy }) {
                     autoComplete="one-time-code"
                   />
                 </label>
-                {!verify.existing && (
-                  <>
-                    <label>
-                      Display name
-                      <input required name="name" minLength={2} maxLength={40} />
-                    </label>
-                    <label className="check">
-                      <input type="checkbox" name="woman" /> I identify as a woman and want access to
-                      women-only rides.
-                    </label>
-                  </>
-                )}
+              </>
+            )}
+            {stage === 'profile' && (
+              <>
+                <h2>Complete your profile</h2>
+                <p>Email verified. You have five minutes to finish signing up.</p>
+                <label>
+                  Display name
+                  <input required name="name" autoComplete="name" />
+                </label>
+                <label className="check">
+                  <input type="checkbox" name="woman" /> I identify as a woman and want access to
+                  women-only rides.
+                </label>
               </>
             )}
             <button className="primary" disabled={busy}>
-              {verify ? 'Continue' : 'Email me a code'} <ArrowRight />
+              {stage === 'email' ? 'Email me a code' : 'Continue'} <ArrowRight />
             </button>
-            {verify && (
-              <button type="button" onClick={() => setVerify(null)}>
+            {stage !== 'email' && (
+              <button type="button" disabled={busy} onClick={reset}>
                 Start over
               </button>
             )}
