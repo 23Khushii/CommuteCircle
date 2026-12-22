@@ -111,6 +111,69 @@ Implementation commit: `93ea062`
 
 ## Activity 3 — Ride Discovery and Time-Based Matching
 
+### Problem identified
+
+During manual testing, I noticed that selecting certain departure
+times produced empty results because the demo timetable contained
+limited departures. The women-only preference was also difficult
+to discover because it was hidden within advanced filters.
+
+### How I used Code0
+
+I used Code0 to inspect the existing ride discovery logic,
+demo data generation and filtering behaviour.
+
+I requested improvements that would preserve existing bookings,
+community restrictions and geographical matching logic.
+
+Code0 assisted with:
+
+- Generating a deterministic timetable covering remaining departures
+  today and three upcoming IST calendar days.
+- Expanding the demo timetable to 30 scheduled rides per complete day.
+- Supporting exact-time searches and configurable time flexibility.
+- Handling midnight boundaries for dated and undated searches.
+- Making the women-only preference independently accessible.
+- Distinguishing exact and nearby route matches.
+- Suggesting alternative departures when no matching time is available.
+- Adding regression tests for filtering and booking preservation.
+
+### Independent verification
+
+I independently ran the test suite against MongoDB 7 using Docker
+and completed a production build.
+
+- 26 automated tests passed.
+- Zero failures and zero skipped tests.
+- Production build completed successfully.
+- Git whitespace checks passed.
+
+I also manually verified:
+
+- Additional demo profile selection.
+- Ride availability across different departure hours.
+- Exact and nearby route matching.
+- Combined women-only and vehicle filters.
+- Alternative departure suggestions.
+- Preservation of existing bookings.
+- Responsive behaviour on mobile screens.
+
+### Outcome
+
+Ride discovery became more useful across different commute times.
+Users can adjust their departure flexibility and discover nearby
+alternatives while retaining their existing preferences.
+
+Existing bookings and ride history are preserved during demo
+data regeneration.
+
+### Limitations
+
+Demo departures are simulated. Geographic matching uses straight-line
+distance between predefined stops. Actual road travel times may differ.
+Hourly availability depends on the selected route, community,
+eligibility and remaining seat capacity.
+
 ### Pre-merge review and refinements
 
 Before merging, I used Code0 to conduct a read-only review
