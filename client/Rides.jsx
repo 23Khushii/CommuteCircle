@@ -72,6 +72,7 @@ function Offer({ me, save, busy }) {
           <button
             type="button"
             key={t}
+            aria-pressed={data.type === t}
             className={data.type === t ? 'on' : ''}
             onClick={() => set('type', t)}
           >
@@ -89,7 +90,7 @@ function Offer({ me, save, busy }) {
           <Stop key={k} id={k} value={data[k]} set={set} required />
         ))}
       </div>
-      <button type="button" className="mapToggle" onClick={() => showMap(!map)}>
+      <button type="button" className="mapToggle" aria-expanded={map} onClick={() => showMap(!map)}>
         <MapPin />
         {map ? 'Hide stop map' : 'Choose stops on the map'}
       </button>

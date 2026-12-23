@@ -24,12 +24,20 @@ const windows = { 0: 'Exact time', 15: '±15 minutes', 30: '±30 minutes', 60: '
 function Modal({ children, close, title }) {
   const ref = useRef()
   useEffect(() => {
-    ref.current.showModal()
+    const modal = ref.current
+    const opener = document.activeElement
+    modal.showModal()
+    return () => {
+      modal.close()
+      const target = opener?.isConnected && opener !== document.body && !opener.disabled
+        ? opener : document.querySelector('.refresh')
+      target?.focus()
+    }
   }, [])
   return (
-    <dialog ref={ref} onCancel={close}>
+    <dialog aria-labelledby="dialog-heading" ref={ref} onCancel={close}>
       <div className="row">
-        <h2>{title}</h2>
+        <h2 id="dialog-heading">{title}</h2>
         <button aria-label="Close" onClick={close}>
           <X />
         </button>
@@ -38,7 +46,8 @@ function Modal({ children, close, title }) {
     </dialog>
   )
 }
-export default function Board({ data, config, run, busy, reload }) {
+export default function Board({ data, config, run, busy: saving, reload, sync = {}, review }) {
+  const busy = saving || sync.blocked
   const now = Date.now()
   const { me, rides } = data
   const [mine, tab] = useState(false),
@@ -68,6 +77,11 @@ export default function Board({ data, config, run, busy, reload }) {
   const list = mine ? trips : results
   const pick = list.find((r) => r.id === selected) || list[0]
   const current = rides.find((r) => r.id === dialog)
+  useEffect(() => {
+    if (selected && selected !== pick?.id) select('')
+    if (dialog && dialog !== 'new' && dialog !== 'me' && !current) open('')
+  }, [selected, pick?.id, dialog, current])
+  const details = (id) => { select(id); open(id) }
   const count = trips
     .filter((r) => r.owner && active(r, now))
     .reduce((s, r) => s + pendingCount(r, now), 0)
@@ -77,6 +91,23 @@ export default function Board({ data, config, run, busy, reload }) {
     select('')
   }
   const close = () => open('')
+  const warning = (sync.error || sync.uncertain) && (
+    <div role="alert" className="sync-warning">
+      {sync.error}
+      {sync.error && <button onClick={reload}>Retry refresh</button>}
+      {sync.uncertain && (
+        <>
+          {!sync.error && 'Couldn’t confirm the change. '}Check My rides before trying again.
+          {sync.canReview && (
+            <button onClick={() => {
+              if (mine && !dialog) review()
+              else { close(); navigate(true) }
+            }}>{mine && !dialog ? 'I checked My rides' : 'Review My rides'}</button>
+          )}
+        </>
+      )}
+    </div>
+  )
   const action = (action, target) =>
     run(
       '/trips/' + dialog,
@@ -94,11 +125,11 @@ export default function Board({ data, config, run, busy, reload }) {
         <div className="wrap bar">
           <Brand />
           <nav>
-            <button className={!mine ? 'active' : ''} onClick={() => navigate(false)}>
+            <button aria-pressed={!mine} className={!mine ? 'active' : ''} onClick={() => navigate(false)}>
               <Compass />
               Find a ride
             </button>
-            <button className={mine ? 'active' : ''} onClick={() => navigate(true)}>
+            <button aria-pressed={mine} className={mine ? 'active' : ''} onClick={() => navigate(true)}>
               <Route />
               My rides {count > 0 && <i>{count}</i>}
             </button>
@@ -113,6 +144,7 @@ export default function Board({ data, config, run, busy, reload }) {
         </div>
       </header>
       <main className="wrap">
+        {!dialog && warning}
         <div className="row heading">
           <div>
             <span className="kicker">
@@ -232,7 +264,7 @@ export default function Board({ data, config, run, busy, reload }) {
               <article key={r.id} className={pick === r ? 'selected' : ''}>
                 <button
                   className="body"
-                  onClick={() => open(r.id)}
+                  onClick={() => details(r.id)}
                   onFocus={() => select(r.id)}
                   onMouseEnter={() => {
                     if (!dialog) select(r.id)
@@ -256,7 +288,9 @@ export default function Board({ data, config, run, busy, reload }) {
                   <button
                     onClick={() => {
                       select(r.id)
-                      document.querySelector('.mapBox').scrollIntoView({ block: 'nearest' })
+                      const map = document.querySelector('main .mapBox')
+                      map.focus({ preventScroll: true })
+                      map.scrollIntoView({ block: 'nearest' })
                     }}
                   >
                     <MapPin />
@@ -270,7 +304,7 @@ export default function Board({ data, config, run, busy, reload }) {
                         : ''}
                     </span>
                   )}
-                  <button onClick={() => open(r.id)}>
+                  <button onClick={() => details(r.id)}>
                     Details <ChevronRight />
                   </button>
                 </div>
@@ -304,6 +338,8 @@ export default function Board({ data, config, run, busy, reload }) {
             )}
           </div>
           <StopMap
+            context={pick?.id || (mine ? 'mine' : 'search')}
+            connect={Boolean(pick)}
             from={pick?.from || (!mine && f.from)}
             to={pick?.to || (!mine && f.to)}
             onPick={(k, v) => {
@@ -315,6 +351,7 @@ export default function Board({ data, config, run, busy, reload }) {
       </main>
       {dialog === 'new' && (
         <Modal title="Offer a ride" close={close}>
+          {warning}
           <Offer
             me={me}
             busy={busy}
@@ -335,16 +372,18 @@ export default function Board({ data, config, run, busy, reload }) {
       )}
       {current && (
         <Modal title="Ride details" close={close}>
+          {warning}
           <Details now={now} r={current} act={action} busy={busy} />
         </Modal>
       )}
       {dialog === 'me' && (
         <Modal title="My account" close={close}>
+          {warning}
           <h3>{me.name}</h3>
           <p>
             {me.community} · {config.demo ? 'Demo profile' : 'Email verified'}
           </p>
-          <button className="primary" onClick={() => run('/logout', {}, () => location.reload())}>
+          <button className="primary" disabled={saving} onClick={() => run('/logout', {}, () => location.reload())}>
             <LogOut />
             {config.demo ? 'Switch commuter' : 'Sign out'}
           </button>
