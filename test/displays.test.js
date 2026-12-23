@@ -41,17 +41,29 @@ test('ride cards, details and offer bounds render consistently across roles', as
       const detail = render(Details, { r, now })
       const participant = r.owner || id === 'accepted'
       assert.ok(detail.includes(card))
-      assert.ok(detail.includes(phase))
+      const roles = { host: 'Host', new: '', accepted: 'accepted', pending: upcoming ? 'pending' : 'expired',
+        withdrawn: 'withdrawn', declined: 'declined' }
+      const badge = roles[id] ? phase + ' · ' + roles[id] : phase
+      assert.deepEqual(detail.match(/<p class="badge">[^<]*<\/p>/g), [`<p class="badge">${badge}</p>`])
       assert.equal(detail.includes('Gate 3'), open && participant)
-      assert.equal(card.includes('Your '), participant && phase !== 'cancelled')
-      assert.equal(card.includes('Estimate'), upcoming && ['pending', 'withdrawn', 'new'].includes(id))
+      let price = null
+      if (participant && phase !== 'cancelled') {
+        const label = open ? 'Your current share' : 'Your final share'
+        price = `${r.owner ? '₹0.51' : '₹0.5'}<small>${label}</small>`
+      } else if (upcoming && ['pending', 'withdrawn', 'new'].includes(id)) {
+        price = '₹0.33<small>Estimate if accepted now</small>'
+      }
+      for (const html of [card, detail]) {
+        const prices = html.match(/<div class="price">.*?<\/div>/g) ?? []
+        assert.deepEqual(prices, price ? [`<div class="price">${price}</div>`] : [])
+      }
+      assert.match(detail, /<span>Total trip cost<\/span><b>₹1\.01<\/b>/)
       assert.equal(detail.includes('Request a seat'), upcoming && ['new', 'withdrawn'].includes(id))
       assert.equal(detail.includes('Withdraw request'), upcoming && ['accepted', 'pending'].includes(id))
       assert.equal(detail.includes('Mark complete'), r.owner && phase === 'departed')
       assert.equal(detail.includes('Cancel ride'), r.owner && open)
       assert.equal(detail.includes('>Accept<'), r.owner && upcoming)
       if (r.owner) for (const q of requests) assert.ok(detail.includes(q.name))
-      if (r.mine) assert.ok(detail.includes(id === 'pending' && !upcoming ? 'expired' : id))
     }
   }
 })

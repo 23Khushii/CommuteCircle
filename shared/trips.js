@@ -71,6 +71,12 @@ export function canRequest(ride, now) {
 export function split(total, n) {
   return Array.from({ length: n }, (_, i) => Math.floor(total / n) + (i < total % n ? 1 : 0))
 }
+export function estimatedSavings(trips) {
+  return trips.reduce(
+    (s, r) => s + (r.state === 'completed' && r.share !== null ? r.fare - r.share : 0),
+    0,
+  )
+}
 function minutes(time) {
   const [h, m] = time.split(':').map(Number)
   return h * 60 + m

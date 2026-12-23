@@ -3,7 +3,30 @@ import assert from 'node:assert/strict'
 import { buildDemoSchedule, demoMembers } from '../server/demo.js'
 import { discover, km, matches, split, localISO } from '../shared/trips.js'
 import { validRide, change, present } from '../server/rides.js'
-import { canRequest, pendingCount } from '../shared/trips.js'
+import { canRequest, pendingCount, estimatedSavings } from '../shared/trips.js'
+
+test('savings count only completed participation across mixed history, in paise', () => {
+  function view(state, role, fare = 101) {
+    const owner = role === 'host'
+    return present({
+      host: owner ? 'me' : 'other', state, fare, seats: 2, departure: new Date(2000),
+      requests: [{ member: owner ? 'other' : 'me', state: owner ? 'accepted' : role }],
+    }, { id: 'me' }, 1000)
+  }
+  const history = [
+    view('completed', 'host'), // 50 paise saved
+    view('completed', 'accepted', 203), // 102 paise saved
+    view('cancelled', 'host'),
+    view('cancelled', 'accepted'),
+    view('completed', 'withdrawn'),
+    view('completed', 'declined'),
+    view('completed', 'expired'),
+    view('open', 'pending'),
+    view('open', 'host'),
+    view('open', 'accepted'),
+  ]
+  assert.equal(estimatedSavings(history), 152)
+})
 
 test('departure expires pending views without changing stored requests', () => {
   const r = { host: 'h', state: 'open', departure: new Date(1001), meeting: 'Gate',
