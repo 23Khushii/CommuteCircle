@@ -133,3 +133,49 @@ test('conflict refreshes once, validation does not, old 401 cannot win after wri
   assert.deepEqual(calls, ['/config', '/trips', '/trips', '/trips', '/trips', '/trips'])
   assert.equal(state.msg, 'failed')
 })
+
+test('uncertain withdrawal, cancellation and completion erase only the affected meeting until fresh data', async () => {
+  for (const action of ['withdraw', 'cancel', 'complete']) {
+    const affected = { ...ride, owner: action !== 'withdraw', meeting: 'private' }
+    const other = { ...ride, id: '2', meeting: 'other' }
+    const before = { ...data, rides: [affected, other] }
+    let finishOld, finishRefresh
+    const old = new Promise(resolve => { finishOld = resolve })
+    const refresh = new Promise(resolve => { finishRefresh = resolve })
+    const fresh = { ...data, rides: [{ ...affected, meeting: 'authorized again' }, other] }
+    const { app, calls, state } = fixture(config, before, old, fail(), refresh, fresh)
+    await app.start()
+    const stale = app.load()
+    const saving = app.run('/trips/1', { action })
+    finishOld(before)
+    await stale
+    assert.equal(calls.length, 5)
+    assert.ok(state.uncertain && state.blocked)
+    assert.equal('meeting' in state.data.rides[0], false)
+    assert.equal(state.data.rides[1], other)
+    finishRefresh(fail())
+    await saving
+    assert.match(state.error, /Refresh failed/)
+    assert.equal('meeting' in state.data.rides.find(r => r.id === '1'), false)
+    await app.load()
+    assert.equal(state.data.rides[0].meeting, 'authorized again')
+    assert.ok(state.canReview && state.blocked)
+    assert.deepEqual(calls, ['/config', '/trips', '/trips', '/trips/1', '/trips', '/trips'])
+  }
+})
+
+test('passenger acknowledgements require a requests array and never replay the write', async () => {
+  for (const requests of [undefined, null, {}]) {
+    const passenger = { ...ride, owner: false, mine: 'accepted', meeting: 'private' }
+    const invalid = { ...passenger, mine: 'withdrawn', requests }
+    const before = { ...data, rides: [passenger] }
+    const { app, calls, state } = fixture(config, before, invalid, fail(), data)
+    await app.start()
+    await app.run('/trips/1', { action: 'withdraw' })
+    assert.ok(state.uncertain && state.blocked)
+    assert.deepEqual(state.data.rides, [{ ...ride, owner: false, mine: 'accepted' }])
+    await app.load()
+    assert.equal(state.data, data)
+    assert.deepEqual(calls, ['/config', '/trips', '/trips/1', '/trips', '/trips'])
+  }
+})

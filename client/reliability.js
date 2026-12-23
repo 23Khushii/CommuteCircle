@@ -106,7 +106,7 @@ export function session(update, {
       if (ride) {
         if (!value?.id || !value.from || !value.to || !value.name || !value.departure ||
             !value.type || !value.state || !Number.isFinite(value.fare) || !value.seats ||
-            (value.owner && !Array.isArray(value.requests)) ||
+            !Array.isArray(value.requests) ||
             (path !== '/trips' && path !== '/trips/' + value.id))
           throw new Error('Incomplete ride response')
         block(path === '/trips' ? 'Ride published.' : 'Ride updated.')
@@ -133,6 +133,16 @@ export function session(update, {
       if (signedIn && error.status === 401) return expire()
       sync = signedIn && error.status === 409
       if (ride && (!error.status || error.status >= 500 || error.status === 408)) {
+        if (['withdraw', 'cancel', 'complete'].includes(body.action)) {
+          update(({ data }) => {
+            const rides = data.rides.map((ride) => {
+              if (path !== '/trips/' + ride.id) return ride
+              const { meeting, ...redacted } = ride
+              return redacted
+            })
+            return { data: { ...data, rides } }
+          })
+        }
         block('Couldn’t confirm the change.', true)
         sync = true
       } else {
