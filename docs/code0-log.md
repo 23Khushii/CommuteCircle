@@ -322,3 +322,90 @@ A ride costing ₹210 correctly displayed a prospective
 share of ₹105 for the first passenger joining the host.
 
 The implementation was verified before merging.
+
+## Activity 5 — Map Experience and Application Reliability
+
+### Problem identified
+
+During application testing, I identified opportunities to
+improve geographical context and application behaviour during
+temporary network interruptions.
+
+Earlier Code0 reviews had also identified two existing issues.
+Automatic refresh could stop after a failed request, and resizing
+the map could restore coordinates from a previously selected ride.
+
+### How I used Code0
+
+I asked Code0 to investigate the Leaflet implementation,
+network request lifecycle, loading states, booking feedback
+and accessibility.
+
+The investigation identified nine defects and four optional
+improvements or verification risks.
+
+I reviewed the proposed solutions and approved targeted
+improvements while excluding external routing services,
+live GPS tracking and additional dependencies.
+
+### Implementation
+
+Code0 assisted with the following improvements:
+
+- Made OpenStreetMap the default geographical street map.
+- Retained a local schematic fallback for unavailable map tiles.
+- Corrected map synchronization and resizing behaviour.
+- Improved pickup and destination marker readability.
+- Added persistent loading recovery and retry controls.
+- Implemented automatic refresh recovery with bounded backoff.
+- Protected against stale responses and duplicate submissions.
+- Distinguished successful ride updates from failed refreshes.
+- Improved keyboard accessibility, dialog focus and mobile layouts.
+
+### Independent verification
+
+Code0 completed 26 standalone tests but encountered a
+MongoDB connection timeout during integration testing.
+
+I independently executed the complete test suite against
+MongoDB 7 running through Docker.
+
+- 42 automated tests passed.
+- Zero failed or skipped tests.
+- Production build completed successfully.
+- Git whitespace checks passed.
+
+I manually checked geographical map rendering, ride selection,
+map synchronization, responsive layouts, diagram switching
+and existing booking workflows.
+
+Automated regression tests also covered:
+
+- Failed initialization and successful recovery.
+- Polling backoff and reconnection.
+- Session expiry and stale response protection.
+- Duplicate submission prevention.
+- Unconfirmed mutation outcomes.
+- Map tile failures and timeout fallback.
+
+### Outcome
+
+The application provides clearer geographical context,
+more consistent ride selection and improved recovery from
+temporary connectivity failures.
+
+Existing authentication, community access restrictions,
+ride matching and expense calculations were preserved.
+
+### Limitations
+
+Street maps depend on an external OpenStreetMap tile service.
+The local schematic provides a fallback for map display within
+an already-loaded application.
+
+Distances represent straight-line geographical distances.
+The application does not calculate driving routes, provide
+live GPS tracking or support fully offline operation.
+
+Client-side duplicate submission protection cannot guarantee
+exactly-once execution across independent browser sessions.
