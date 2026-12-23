@@ -2,7 +2,8 @@ import React, { useState } from 'react'
 import { ArrowRight, MapPin, Users, Clock3 } from 'lucide-react'
 import { Avatar } from './Account'
 import StopMap from './Map'
-import { localISO, places, split } from '../shared/trips.js'
+import { localISO, places, split, free, lifecycle, effectiveState, canRequest,
+  departureBounds, parseDeparture } from '../shared/trips.js'
 const cash = (p) => '₹' + (p / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })
 const when = (t) =>
   new Date(t).toLocaleString('en-IN', {
@@ -12,10 +13,17 @@ const when = (t) =>
     hour: 'numeric',
     minute: '2-digit',
   })
-const available = (r) => r.seats - r.joined
-const active = (r) => r.state === 'open' && Date.parse(r.departure) > Date.now()
-const state = (r) =>
-  r.state !== 'open' ? r.state : !active(r) ? 'departed' : r.owner ? 'Hosting' : r.mine || 'Open'
+const active = (r, now) => lifecycle(r, now) === 'upcoming'
+function state(r, now) {
+  const role = r.owner ? 'Host' : effectiveState(r, r.mine, now)
+  return [lifecycle(r, now), role].filter(Boolean).join(' · ')
+}
+function price(r, now) {
+  if (r.state === 'cancelled') return null
+  if (r.share != null) return [r.share, r.state === 'completed' ? 'Your final share' : 'Your current share']
+  if (active(r, now) && r.previewShare != null) return [r.previewShare, 'Estimate if accepted now']
+  return null
+}
 function Stop({ id, value, set, required = false }) {
   return (
     <label>
@@ -33,15 +41,24 @@ function Stop({ id, value, set, required = false }) {
   )
 }
 function Offer({ me, save, busy }) {
+  const now = Date.now()
+  const { min, max } = departureBounds(now)
   const [data, update] = useState({ from: '', to: '', type: 'Carpool' })
   const [map, showMap] = useState(false)
   const set = (k, v) => update({ ...data, [k]: v })
   function submit(e) {
     e.preventDefault()
     const form = Object.fromEntries(new FormData(e.currentTarget))
+    const input = e.currentTarget.elements.departure
+    const departure = parseDeparture(form.departure + '+05:30', Date.now())
+    if (!departure) {
+      input.setCustomValidity('Choose a time from the next minute through the next 30 days.')
+      input.reportValidity()
+      return
+    }
     save({
       ...data,
-      departure: new Date(form.departure + ':00+05:30').toISOString(),
+      departure: departure.toISOString(),
       seats: +form.seats,
       fare: Math.round(Number(form.fare) * 100),
       women: !!form.women,
@@ -92,9 +109,11 @@ function Offer({ me, save, busy }) {
         <input
           type="datetime-local"
           name="departure"
-          defaultValue={localISO(Date.now() + 86400000).slice(0, 11) + '08:30'}
+          defaultValue={localISO(now + 86400000).slice(0, 11) + '08:30'}
           required
-          min={localISO(Date.now())}
+          min={localISO(min)}
+          max={localISO(max)}
+          onInput={e => e.target.setCustomValidity('')}
         />
       </label>
       <div className="pair">
@@ -119,7 +138,8 @@ function Offer({ me, save, busy }) {
     </form>
   )
 }
-function Summary({ r }) {
+function Summary({ r, now }) {
+  const amount = price(r, now)
   return (
     <>
       <div className="row">
@@ -133,10 +153,10 @@ function Summary({ r }) {
             </small>
           </div>
         </div>
-        <div className="price">
-          {cash(r.share ?? Math.ceil(r.fare / (r.seats + 1)))}
-          <small>{r.share != null ? 'your share' : 'approx. if full'}</small>
-        </div>
+        {amount && <div className="price">
+          {cash(amount[0])}
+          <small>{amount[1]}</small>
+        </div>}
       </div>
       <div className="path">
         <span>{r.from}</span>
@@ -150,22 +170,23 @@ function Summary({ r }) {
         </span>
         <span>
           <Users />
-          {available(r)} of {r.seats} free
+          {active(r, now) ? free(r) + ' of ' + r.seats + ' free' : r.joined + ' accepted'}
         </span>
       </div>
     </>
   )
 }
-function Details({ r, act, busy }) {
+function Details({ r, act, busy, now }) {
   const respond = (action, who) => () => act(action, who)
-  const canJoin = !r.owner && (!r.mine || r.mine === 'withdrawn') && active(r) && available(r) > 0
-  const pending = r.requests.filter((q) => q.state === 'pending')
+  const canJoin = canRequest(r, now)
+  const requests = r.requests.map(q => ({ ...q, state: effectiveState(r, q.state, now) }))
+  const pending = requests.filter(q => q.state === 'pending')
   const yes = r.requests.filter((q) => q.state === 'accepted')
   return (
     <div className="detail">
-      <Summary r={r} />
-      <p className="badge">{state(r)}</p>
-      {r.meeting && (
+      <Summary r={r} now={now} />
+      <p className="badge">{state(r, now)}</p>
+      {r.state === 'open' && r.meeting && (
         <p>
           <b>Meet at </b>
           {r.meeting}
@@ -176,37 +197,23 @@ function Details({ r, act, busy }) {
           <span>Total trip cost</span>
           <b>{cash(r.fare)}</b>
         </div>
-        {r.state !== 'cancelled' && (
-          <div className="row">
-            <span>
-              {r.share !== null
-                ? 'Your current share'
-                : canJoin
-                  ? 'Your share if accepted now'
-                  : 'Current host share'}
-            </span>
-            <b>
-              {cash(
-                r.share ??
-                  (canJoin ? split(r.fare, r.joined + 2).at(-1) : split(r.fare, r.joined + 1)[0]),
-              )}
-            </b>
-          </div>
-        )}
       </div>
       <small>
         Shares change with confirmed seats. Meet in a public place. No booking, payment or identity
         checks are performed here.{r.women ? ' Women-only access is self-declared.' : ''}
       </small>
-      {r.owner && r.state !== 'cancelled' && (
+      {r.owner && (
         <>
-          <h3>Confirmed riders ({yes.length})</h3>
+          <h3>Accepted riders ({yes.length})</h3>
           {yes.map((q, i) => (
             <div key={q.member} className="row">
-              {q.name} <b>{cash(split(r.fare, yes.length + 1)[i + 1])}</b>
+              {q.name} {r.state !== 'cancelled' && <b>{cash(split(r.fare, yes.length + 1)[i + 1])}</b>}
             </div>
           ))}
-          {active(r) &&
+          {requests.filter(q => !['pending', 'accepted'].includes(q.state)).map(q => (
+            <div key={q.member} className="row">{q.name} <span>{q.state}</span></div>
+          ))}
+          {active(r, now) &&
             pending.map((q) => (
               <div className="row request" key={q.member}>
                 {q.name}
@@ -216,7 +223,7 @@ function Details({ r, act, busy }) {
                   </button>
                   <button
                     className="primary"
-                    disabled={busy || !available(r)}
+                    disabled={busy || !free(r)}
                     onClick={respond('accept', q.member)}
                   >
                     Accept
@@ -233,7 +240,7 @@ function Details({ r, act, busy }) {
               >
                 Cancel ride
               </button>
-              {!active(r) && (
+              {!active(r, now) && (
                 <button className="primary" disabled={busy} onClick={respond('complete')}>
                   Mark complete
                 </button>
@@ -247,7 +254,7 @@ function Details({ r, act, busy }) {
           Request a seat <ArrowRight />
         </button>
       )}
-      {active(r) && ['accepted', 'pending'].includes(r.mine) && (
+      {active(r, now) && ['accepted', 'pending'].includes(r.mine) && (
         <button
           className="danger"
           disabled={busy}
@@ -260,4 +267,4 @@ function Details({ r, act, busy }) {
   )
 }
 
-export { Stop, Offer, Summary, Details, cash, active, available, state }
+export { Stop, Offer, Summary, Details, cash, active, state }

@@ -139,6 +139,15 @@ test('HTTP and MongoDB workflows', { skip: !process.env.TEST_MONGODB_URI }, asyn
     assert.equal((await req('trips', { ...trip, women: true }, b)).status, 403)
     assert.equal((await act(r, a, 'request')).status, 200)
   })
+  await t.test('invalid departures return 400 without inserting a ride', async () => {
+    const before = await Ride.countDocuments()
+    for (const departure of [null, 1, [trip.departure], {}, { toString: null },
+      trip.departure.replace('T', ' '), trip.departure.slice(0, -1)]) {
+      const response = await req('trips', { ...trip, departure }, host)
+      assert.equal(response.status, 400)
+    }
+    assert.equal(await Ride.countDocuments(), before)
+  })
   await t.test('meeting point private until approval, withdrawal restores capacity', async () => {
     const r = await create()
     assert.equal((await act(r, host, 'request')).status, 400)
@@ -150,9 +159,26 @@ test('HTTP and MongoDB workflows', { skip: !process.env.TEST_MONGODB_URI }, asyn
     const mine = (await list(a)).find((x) => x.id === r.id)
     assert.equal(mine.meeting, 'Gate 3')
     assert.equal(mine.share, 10000)
+    assert.equal(mine.previewShare, null)
     assert.deepEqual(mine.requests, [])
     assert.equal((await act(r, a, 'withdraw')).body.joined, 0)
     assert.equal((await act(r, b, 'request')).status, 200)
+  })
+  await t.test('departure preserves meeting access until completion and expires pending views', async () => {
+    const r = await create()
+    for (const who of [a, b]) await act(r, who, 'request')
+    const view = async who => (await list(who)).find(x => x.id === r.id)
+    await act(r, host, 'accept', (await view(host)).requests[0].member)
+    await Ride.updateOne({ _id: r.id }, { departure: new Date(Date.now() - 1000) })
+    assert.equal((await view(a)).meeting, 'Gate 3')
+    assert.equal((await view(b)).mine, 'expired')
+    assert.equal((await view(host)).requests[1].state, 'expired')
+    assert.equal((await Ride.findById(r.id)).requests[1].state, 'pending')
+    assert.equal((await act(r, b, 'withdraw')).status, 409)
+    const closed = await act(r, host, 'complete')
+    assert.equal(closed.status, 200)
+    assert.equal(closed.body.meeting, undefined)
+    assert.equal((await view(a)).meeting, undefined)
   })
   await t.test('two concurrent approvals cannot take one remaining seat', async () => {
     const r = await create()

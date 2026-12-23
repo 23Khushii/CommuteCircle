@@ -19,7 +19,7 @@ export const Ride = model(
       type: String,
       from: String,
       to: String,
-      departure: Date,
+      departure: { type: Date, required: true, validate: date => Number.isFinite(date.getTime()) },
       women: Boolean,
       seats: Number,
       fare: Number,
