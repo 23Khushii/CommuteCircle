@@ -400,6 +400,7 @@ article.selected {
   flex-wrap: wrap;
 }
 .foot {
+  flex-wrap: wrap;
   margin: 0 14px;
   padding: 3px 0;
   border-top: 1px solid #e6ebe8;
@@ -417,6 +418,26 @@ article.selected {
   border-radius: 16px;
   text-transform: capitalize;
   width: fit-content;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.sync-warning {
+  padding: 12px;
+  background: #fff4d9;
+  color: var(--ink);
+  border-radius: 12px;
+}
+.sync-warning button {
+  text-decoration: underline;
+}
+.cards, article, .body, .person, .person > *, .path, .price, .row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .mapBox {
   position: sticky;
@@ -467,6 +488,12 @@ article.selected {
   border-radius: 50%;
   box-shadow: 0 2px 6px #13372833;
 }
+.pin:not(.big)::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+}
 .pin.big {
   display: grid;
   place-items: center;
@@ -483,7 +510,9 @@ article.selected {
   color: var(--dark);
 }
 .leaflet-control-attribution {
-  font-size: 9px !important;
+  font-size: 11px !important;
+  max-width: 100%;
+  white-space: normal;
 }
 .stats {
   padding: 18px;
@@ -899,8 +928,28 @@ dialog .legend {
   .mapBox {
     height: 315px;
   }
-  .mapPick {
-    flex-wrap: wrap;
-    max-width: 95%;
+  .tools {
+    top: 8px;
+    left: 8px;
   }
+}
+.mapBox .legend, .mapBox .mapPick {
+  flex-wrap: wrap;
+  right: 52px;
+  width: fit-content;
+  max-width: calc(100% - 68px);
+  font-size: 12px;
+  bottom: 40px;
+  padding: 6px 8px;
+}
+.mapBox .mapPick button {
+  min-height: 36px;
+  min-width: 36px;
+}
+.mapBox:focus-visible, .mapBox .pin:focus-visible {
+  outline: 3px solid #08765f;
+  outline-offset: -3px;
+}
+.mapBox .pin:focus-visible {
+  outline-offset: 3px;
 }

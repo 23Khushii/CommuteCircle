@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react'
+import { watchTiles } from './tiles.js'
+import React, { useLayoutEffect, useState, useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { MapPin, Layers, LocateFixed } from 'lucide-react'
@@ -20,24 +21,36 @@ function background() {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 }
 const art = background()
-export default function StopMap({ from, to, onPick }) {
+export default function StopMap({ from, to, onPick, context, connect = true }) {
   const box = useRef(),
+    picker = useRef(),
     map = useRef(),
-    [street, layer] = useState(false),
+    route = useRef([]),
+    markers = useRef(new Map()),
+    [street, layer] = useState(() => globalThis.navigator?.onLine !== false),
     [place, choose] = useState('')
   const [failed, fail] = useState(false)
+  function dismiss() {
+    markers.current.get(place)?.getElement()?.focus({ preventScroll: true })
+    choose('')
+  }
+  useLayoutEffect(() => {
+    if (place) picker.current?.focus({ preventScroll: true })
+  }, [place])
   const focus = () => {
-    const pts = [hubs[from], hubs[to]].filter(Boolean)
+    const pts = route.current
+    const { x, y } = map.current.getSize()
+    const px = Math.min(76, x * 0.28)
     if (pts.length === 2)
       map.current.fitBounds(pts, {
-        paddingTopLeft: [74, 118],
-        paddingBottomRight: [70, 95],
+        paddingTopLeft: [px, Math.min(114, y * 0.31)],
+        paddingBottomRight: [px, Math.min(104, y * 0.3)],
         maxZoom: 14,
         animate: false,
       })
     else map.current.setView(pts[0] || [18.546, 73.83], pts.length ? 12 : 11, { animate: false })
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const m = (map.current = L.map(box.current, {
       zoomControl: false,
       scrollWheelZoom: false,
@@ -55,30 +68,49 @@ export default function StopMap({ from, to, onPick }) {
       focus()
     })
     obs.observe(box.current)
-    focus()
     return () => {
+      markers.current.clear()
       obs.disconnect()
       m.remove()
     }
   }, [])
   useEffect(() => {
-    const m = map.current,
-      group = L.layerGroup().addTo(m)
-    if (street) {
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    const m = map.current
+    if (!street) {
+      const image = L.imageOverlay(art, [[18.26, 73.51], [18.83, 74.14]]).addTo(m)
+      return () => { image.remove() }
+    }
+    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      referrerPolicy: 'origin',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    })
+    function usable() {
+      const bounds = m.getContainer().getBoundingClientRect()
+      return Array.from(tiles.getContainer().querySelectorAll('img')).some((img) => {
+        const rect = img.getBoundingClientRect()
+        return img.naturalWidth && rect.right > bounds.left && rect.left < bounds.right &&
+          rect.bottom > bounds.top && rect.top < bounds.bottom
       })
-        .on('tileerror', () => {
-          fail(true)
-          layer(false)
-        })
-        .addTo(group)
-    } else
-      L.imageOverlay(art, [
-        [18.26, 73.51],
-        [18.83, 74.14],
-      ]).addTo(group)
-    if (from && to) {
+    }
+    const stop = watchTiles(tiles, usable, () => {
+      tiles.remove()
+      fail(true)
+      layer(false)
+    })
+    tiles.addTo(m)
+    return () => { stop(); tiles.remove() }
+  }, [street])
+  useLayoutEffect(() => {
+    choose('')
+  }, [context, from, to])
+  useLayoutEffect(() => {
+    route.current = [...new Set([hubs[from], hubs[to]].filter(Boolean))]
+    focus()
+  }, [from, to])
+  useLayoutEffect(() => {
+    const m = map.current
+    const group = L.layerGroup().addTo(m)
+    if (connect && from && to && from !== to) {
       const line = [hubs[from], hubs[to]]
       L.polyline(line, { weight: 8, color: '#fff', interactive: false }).addTo(group)
       L.polyline(line, { weight: 5, color: '#08765f', dashArray: '9 7', interactive: false }).addTo(
@@ -87,34 +119,60 @@ export default function StopMap({ from, to, onPick }) {
     }
     Object.entries(hubs).forEach(([name, point]) => {
       const active = name === from || name === to
+      const above = active && hubs[from] && hubs[to] &&
+        (point[0] > hubs[name === to ? from : to][0] ||
+          (hubs[from][0] === hubs[to][0] && name === from))
+      const label = active ? (name === from ? 'A' : 'B') : ''
+      const role = label + (above ? 'top' : 'bottom')
+      let marker = markers.current.get(name)
+      if (marker?.stopRole === role) return
       const icon = L.divIcon({
         className: 'pin ' + (active ? 'big' : ''),
-        html: active ? (name === from ? 'A' : 'B') : '',
+        html: label,
         iconSize: active ? [30, 30] : [12, 12],
       })
-      const marker = L.marker(point, {
-        icon,
-        title: name,
-        alt: name,
-        zIndexOffset: active ? 500 : 0,
-      }).addTo(group)
-      const above = active && hubs[from] && hubs[to] && point[0] > hubs[name === to ? from : to][0]
+      if (!marker) {
+        marker = L.marker(point, { icon, title: name, alt: name }).addTo(m)
+        markers.current.set(name, marker)
+        marker.on('click', () => choose(name))
+        marker.on('keydown', ({ originalEvent: event }) => {
+          if (event.key === ' ' || event.key === 'Enter') {
+            L.DomEvent.stop(event)
+            choose(name)
+          }
+        })
+      } else {
+        marker.unbindTooltip()
+        marker.setIcon(icon)
+      }
+      marker.getElement().setAttribute('aria-label',
+        (label === 'A' ? 'A pickup ' : label === 'B' ? 'B destination ' : '') + name)
+      marker.stopRole = role
+      marker.setZIndexOffset(active ? 500 : 0)
       marker.bindTooltip(name, {
         permanent: active,
         direction: above ? 'top' : 'bottom',
         offset: [0, active ? (above ? -16 : 16) : 0],
       })
-      marker.on('click', () => choose(name))
     })
-    focus()
-    return () => group.remove()
-  }, [from, to, street])
+    return () => { group.remove() }
+  }, [from, to, connect])
   return (
-    <section className="mapBox">
+    <section className="mapBox" tabIndex={-1} aria-label="Pune stop map"
+      onKeyDown={(event) => {
+        if (place && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          dismiss()
+        }
+      }}>
       <div className="map" ref={box} aria-label="Map of Pune pickup areas" />
+      <span role="status" className="sr-only">{failed && 'Street tiles unavailable. Showing diagram. '}{from && 'A pickup ' + from} {to && 'B destination ' + to}</span>
       <div className="tools">
         <button
           type="button"
+          aria-label="Street map / Diagram"
+          aria-pressed={street}
           onClick={() => {
             fail(false)
             layer(!street)
@@ -129,11 +187,11 @@ export default function StopMap({ from, to, onPick }) {
       {place ? (
         <div className="mapPick">
           <b>{place}</b>
-          <button
+          <button ref={picker}
             type="button"
             onClick={() => {
               onPick('from', place)
-              choose('')
+              dismiss()
             }}
           >
             From
@@ -142,21 +200,21 @@ export default function StopMap({ from, to, onPick }) {
             type="button"
             onClick={() => {
               onPick('to', place)
-              choose('')
+              dismiss()
             }}
           >
             To
           </button>
-          <button type="button" onClick={() => choose('')}>
+          <button type="button" aria-label="Close stop picker" onClick={dismiss}>
             ×
           </button>
         </div>
       ) : (
-        <div className="legend">
+        <div className="legend" role="status">
           <MapPin />
           {failed ? 'Tiles unavailable · ' : ''}
-          {street ? 'Pune' : 'Pune diagram'} ·{' '}
-          {from && to ? km(from, to).toFixed(1) + ' km straight line' : 'Select a stop'}
+          {street ? 'External OpenStreetMap'  : 'Pune diagram'} ·{' '}
+          {connect && from && to ? km(from, to).toFixed(1) + ' km straight line' : 'Select a stop'}
         </div>
       )}
     </section>

@@ -24,6 +24,10 @@ test('ride cards, details and offer bounds render consistently across roles', as
   const render = (component, props) => renderToStaticMarkup(createElement(component, props))
   const before = Date.now()
   const form = render(Offer, { me: {} })
+  assert.match(form, /aria-pressed="true"/)
+  assert.match(form, /aria-pressed="false"/)
+  assert.match(form, /aria-expanded="false"/)
+  assert.match(render(Offer, { me: {}, busy: true }), /<button[^>]*class="primary"[^>]*disabled/)
   for (const key of ['min', 'max'])
     assert.ok([before, Date.now()].some(now => form.includes(key + '="' + localISO(departureBounds(now)[key]) + '"')))
 
@@ -39,6 +43,8 @@ test('ride cards, details and offer bounds render consistently across roles', as
       const r = present(ride, { id }, now)
       const card = render(Summary, { r, now })
       const detail = render(Details, { r, now })
+      const locked = render(Details, { r, now, busy: true })
+      for (const [button] of locked.matchAll(/<button[^>]*>/g)) assert.match(button, /disabled/)
       const participant = r.owner || id === 'accepted'
       assert.ok(detail.includes(card))
       const roles = { host: 'Host', new: '', accepted: 'accepted', pending: upcoming ? 'pending' : 'expired',
