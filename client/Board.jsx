@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { Brand, Avatar } from './Account'
 import StopMap from './Map'
-import { discover } from '../shared/trips.js'
+import { discover, pendingCount, estimatedSavings } from '../shared/trips.js'
 import { Stop, Offer, Summary, Details, cash, active, state } from './Rides'
 const defaults = { from: '', to: '', day: '', time: '', flexibility: 60, type: '', women: false, radius: 3 }
 const windows = { 0: 'Exact time', 15: '±15 minutes', 30: '±30 minutes', 60: '±1 hour', 120: '±2 hours' }
@@ -39,6 +39,7 @@ function Modal({ children, close, title }) {
   )
 }
 export default function Board({ data, config, run, busy, reload }) {
+  const now = Date.now()
   const { me, rides } = data
   const [mine, tab] = useState(false),
     [f, filter] = useState(defaults),
@@ -51,7 +52,7 @@ export default function Board({ data, config, run, busy, reload }) {
     filter(next)
     select('')
   }
-  const { results, alternative } = mine ? { results: [] } : discover(rides, f)
+  const { results, alternative } = mine ? { results: [] } : discover(rides, f, now)
   const advancedCount = Number(f.radius !== defaults.radius)
   const reset = () => {
     filter(defaults)
@@ -62,18 +63,15 @@ export default function Board({ data, config, run, busy, reload }) {
     .filter((r) => r.owner || r.mine)
     .sort(
       (a, b) =>
-        Number(active(b)) - Number(active(a)) || Date.parse(a.departure) - Date.parse(b.departure),
+        Number(active(b, now)) - Number(active(a, now)) || Date.parse(a.departure) - Date.parse(b.departure),
     )
   const list = mine ? trips : results
   const pick = list.find((r) => r.id === selected) || list[0]
   const current = rides.find((r) => r.id === dialog)
   const count = trips
-    .filter((r) => r.owner && active(r))
-    .reduce((s, r) => s + r.requests.filter((q) => q.state === 'pending').length, 0)
-  const saved = trips.reduce(
-    (s, r) => s + (r.state === 'completed' && r.share !== null ? r.fare - r.share : 0),
-    0,
-  )
+    .filter((r) => r.owner && active(r, now))
+    .reduce((s, r) => s + pendingCount(r, now), 0)
+  const saved = estimatedSavings(trips)
   const navigate = (isMine) => {
     tab(isMine)
     select('')
@@ -241,7 +239,7 @@ export default function Board({ data, config, run, busy, reload }) {
                   }}
                 >
                   {r.match?.route && <span className="routeLabel">{r.match.route}</span>}
-                  <Summary r={r} />
+                  <Summary now={now} r={r} />
                   {r.match && (f.from || f.to || f.time) && (
                     <small>
                       {[
@@ -266,9 +264,9 @@ export default function Board({ data, config, run, busy, reload }) {
                   </button>
                   {mine && (
                     <span className="badge">
-                      {state(r)}{' '}
-                      {r.owner && active(r)
-                        ? ' · ' + r.requests.filter((q) => q.state === 'pending').length + ' pending'
+                      {state(r, now)}{' '}
+                      {r.owner && active(r, now)
+                        ? ' · ' + pendingCount(r, now) + ' pending'
                         : ''}
                     </span>
                   )}
@@ -337,7 +335,7 @@ export default function Board({ data, config, run, busy, reload }) {
       )}
       {current && (
         <Modal title="Ride details" close={close}>
-          <Details r={current} act={action} busy={busy} />
+          <Details now={now} r={current} act={action} busy={busy} />
         </Modal>
       )}
       {dialog === 'me' && (

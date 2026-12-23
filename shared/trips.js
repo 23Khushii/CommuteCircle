@@ -33,14 +33,49 @@ export function km(a, b) {
     Math.cos(x * rad) * Math.cos(u * rad) * Math.sin(((y - v) * rad) / 2) ** 2
   return 12742 * Math.asin(Math.sqrt(h))
 }
+export function departureBounds(now) {
+  return { min: (Math.floor(now / 60000) + 1) * 60000, max: Number(now) + 30 * 86400000 }
+}
+export function parseDeparture(value, now) {
+  if (typeof value !== 'string') return null
+  const iso = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/
+  const match = iso.exec(value)
+  if (!match) return null
+  // Compare the calendar day before the offset can shift it into another day.
+  const day = new Date(match[1])
+  if (!Number.isFinite(+day) || day.toISOString().slice(0, 10) !== match[1]) return null
+  const departure = new Date(value)
+  const { min, max } = departureBounds(now)
+  return departure >= min && departure <= max ? departure : null
+}
 export function localISO(date) {
   return new Date(+new Date(date) + 330 * 60000).toISOString().slice(0, 16)
 }
 export const confirmed = (ride) => ride.requests.filter((q) => q.state === 'accepted')
-export const free = (ride) => ride.seats - confirmed(ride).length
+export const free = (ride) => ride.seats - (ride.joined ?? confirmed(ride).length)
+export function lifecycle(ride, now) {
+  if (ride.state !== 'open') return ride.state
+  return +new Date(ride.departure) > now ? 'upcoming' : 'departed'
+}
+export function effectiveState(ride, state, now) {
+  return state === 'pending' && lifecycle(ride, now) !== 'upcoming' ? 'expired' : state
+}
+export function pendingCount(ride, now) {
+  return ride.requests.filter(q => effectiveState(ride, q.state, now) === 'pending').length
+}
+export function canRequest(ride, now) {
+  return lifecycle(ride, now) === 'upcoming' && !ride.owner && free(ride) > 0 &&
+    (!ride.mine || ride.mine === 'withdrawn')
+}
 // Split in paise. The first participants cover any one-paise remainders.
 export function split(total, n) {
   return Array.from({ length: n }, (_, i) => Math.floor(total / n) + (i < total % n ? 1 : 0))
+}
+export function estimatedSavings(trips) {
+  return trips.reduce(
+    (s, r) => s + (r.state === 'completed' && r.share !== null ? r.fare - r.share : 0),
+    0,
+  )
 }
 function minutes(time) {
   const [h, m] = time.split(':').map(Number)
@@ -71,8 +106,7 @@ export function discover(rides, filter, now = Date.now()) {
   const results = []
   let alternative = null
   for (const ride of rides) {
-    if (ride.state !== 'open' || Date.parse(ride.departure) <= now || ride.owner ||
-        ride.joined >= ride.seats || (ride.mine && ride.mine !== 'withdrawn')) continue
+    if (!canRequest(ride, now)) continue
     const match = matches(ride, filter, Infinity)
     if (!match) continue
     const item = { ...ride, match }

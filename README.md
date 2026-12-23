@@ -24,7 +24,7 @@ Reseeding preserves existing rides, hosts and bookings. In older demo databases,
 
 ## Two-minute tour
 
-1. Choose **Anaya Shah**, a member of Studio Pune. Filter from Kothrud Depot to Hinjawadi Phase 1. Open Isha's 8:30 AM carpool. A full car costs approximately ₹80 per person for this ₹320 trip. The exact meeting point is hidden.
+1. Choose **Anaya Shah**, a member of Studio Pune. Filter from Kothrud Depot to Hinjawadi Phase 1. Open Isha's 8:30 AM carpool. With all three passenger seats free, Anaya's estimated share is ₹160 if accepted next, splitting the ₹320 fare with Isha. At full occupancy, each of the four participants would pay ₹80. The exact meeting point is hidden.
 2. Select **Request a seat**. Switch using the avatar in the header, then **Switch commuter**. Choose **Isha Patil** and open **My rides**. In the ride details accept Anaya. The two confirmed shares are now ₹160 each and two seats remain.
 3. Switch back to Anaya, open My rides and check the confirmed meeting point. Withdraw before departure to release the seat. For simultaneous sessions use a regular and a private window. Refresh to see changes from another session, or wait about 20 seconds.
 4. Try **Offer a ride**. Choose Carpool or Shared cab, select stops on the map or in the dropdowns and enter a public landmark, future departure, passenger seats and total trip cost. A shared cab must be booked independently.
@@ -43,7 +43,7 @@ Reseeding preserves existing rides, hosts and bookings. In older demo databases,
 - If no rides match the time window, the board suggests the nearest available departure that meets all other filters, when one exists. View rides at that time or clear just the time filter.
 - The illustrated diagram works offline after setup. Its background is decorative. The optional online street layer loads [OpenStreetMap](https://www.openstreetmap.org/copyright) tiles in Leaflet. It sends tile requests to the provider. The dashed line shows point-to-point distance, not road directions or actual detours.
 - One seat per member. Pending requests leave capacity unchanged. A host approves or declines each request. Withdrawing before departure frees a confirmed seat. The host can cancel an open trip or complete it after departure.
-- The host enters total trip cost. Confirmed participants include the host. Integer division in paise assigns the remainder one paisa at a time, starting with the host, then confirmed riders in request order. A full-ride estimate can differ from the current amount. Estimated savings sum each completed ride's total minus the member's share, assuming they would have paid the full cost alone.
+- The host enters total trip cost. Confirmed participants include the host. Integer division in paise assigns the remainder one paisa at a time, starting with the host, then confirmed riders in request order. The displayed estimate assumes you are accepted next with no other changes to the group before then. Estimates may change as participants join or withdraw. Estimated savings sum each completed ride's total minus the member's share, assuming they would have paid the full cost alone.
 
 ## Architecture
 

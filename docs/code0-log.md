@@ -208,3 +208,117 @@ against my Docker MongoDB 7 instance.
 - Confirmed unrelated filters remain selected when clearing time.
 
 The refinements were verified before merging the feature.
+
+## Activity 4 — Ride Lifecycle, Booking Integrity and Expense Accuracy
+
+### Problem identified
+
+I identified potential inconsistencies in booking status,
+departure validation, expense previews and meeting-point
+privacy across different stages of a ride.
+
+### How I used Code0
+
+I used Code0 to investigate the existing implementation,
+reproduce suspected defects and prepare a correction plan.
+
+The investigation distinguished confirmed defects from
+behaviour already handled correctly by the application.
+
+One specific issue involved a returning passenger receiving
+an incorrect expense preview after withdrawing and requesting
+a seat again.
+
+For a total fare of 101 paise shared between three participants,
+the existing preview predicted 33 paise for the returning
+passenger, while the actual allocation was 34 paise.
+
+### Implementation
+
+Code0 assisted with the following improvements:
+
+- Derived pending-request expiry at departure without
+  requiring background jobs or additional database writes.
+- Separated ride lifecycle from individual booking outcomes.
+- Restricted private meeting instructions after ride closure.
+- Calculated prospective passenger shares using the existing
+  allocation order and integer-paise arithmetic.
+- Strengthened departure validation across the frontend,
+  API and database schema.
+- Centralized shared availability rules.
+- Added regression tests for application logic, database
+  workflows and rendered React components.
+
+### Independent verification
+
+Code0 encountered a MongoDB connection timeout during
+verification. I independently executed the complete test
+suite using MongoDB 7 running through Docker.
+
+- 32 automated tests passed.
+- Zero failures and zero skipped tests.
+- Production build completed successfully.
+- Git whitespace checks passed.
+
+I manually verified departure restrictions, booking expiry,
+meeting-point visibility, completed and cancelled ride
+behaviour, expense allocation and mobile responsiveness.
+
+The automated tests also verified concurrent seat approval,
+invalid departure rejection, returning-passenger allocation
+and role-specific interface behaviour.
+
+### Outcome
+
+The application now presents more consistent booking history,
+protects meeting instructions after ride closure and provides
+more accurate prospective expense calculations.
+
+Existing authentication, community restrictions, discovery
+logic and booking concurrency protections were preserved.
+
+### Limitations
+
+Participation is inferred from accepted bookings at ride
+completion. Physical attendance is not independently verified.
+
+Savings are estimates, and the application does not process
+payments. Meeting instructions remain available to authorized
+participants until the host explicitly closes the ride.
+
+### Pre-merge review and refinements
+
+I used Code0 to independently review the implementation
+against the main branch.
+
+The review found no critical, high or medium-severity
+functional defects.
+
+Code0 additionally exercised 840 in-memory fare allocation
+scenarios covering different passenger capacities, request
+ordering and fare remainders.
+
+I approved three follow-up improvements:
+
+- Corrected the README explanation of prospective fares.
+- Added direct regression coverage for estimated savings
+  across mixed booking histories.
+- Strengthened rendered component assertions for participation
+  badges, monetary amounts and price visibility.
+
+### Final independent verification
+
+I reran the complete test suite using Docker MongoDB 7.
+
+- 33 automated tests passed.
+- Zero failures and zero skipped tests.
+- Production build completed successfully.
+- Git whitespace checks passed.
+
+I also inspected the updated ride cards, estimated savings
+display and prospective fare calculations in the browser.
+
+A ride costing ₹210 correctly displayed a prospective
+share of ₹105 for the first passenger joining the host.
+
+The implementation was verified before merging.

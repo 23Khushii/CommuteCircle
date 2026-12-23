@@ -138,32 +138,35 @@ export function makeApp({ demo = false, secret, domains = [], sendCode }) {
   const scope = (m) => ({ community: m.community, ...(!m.woman ? { women: false } : {}) })
   app.get('/api/trips', async (req, res) => {
     const m = req.member
+    const now = Date.now()
     const rides = await Ride.find({
       ...scope(m),
       $or: [
         { host: m.id },
         { 'requests.member': m.id },
-        { state: 'open', departure: { $gt: new Date() } },
+        { state: 'open', departure: { $gt: new Date(now) } },
       ],
     }).sort({ departure: 1 })
     res.json({
       me: { name: m.name, community: m.community, woman: m.woman },
-      rides: rides.map((r) => present(r, m)),
+      rides: rides.map((r) => present(r, m, now)),
     })
   })
   app.post('/api/trips', writes, async (req, res) => {
-    const r = await Ride.create(validRide(req.body, req.member))
-    res.status(201).json(present(r, req.member))
+    const now = Date.now()
+    const r = await Ride.create(validRide(req.body, req.member, now))
+    res.status(201).json(present(r, req.member, now))
   })
   app.post('/api/trips/:id', writes, async (req, res) => {
     const m = req.member
     ensure(/^[0-9a-f]{24}$/.test(req.params.id), 'Unknown ride.', 404)
     const r = await Ride.findOne({ _id: req.params.id, ...scope(m) })
     ensure(r, 'Unknown ride.', 404)
-    change(r, m, req.body.action, req.body.target)
+    const now = Date.now()
+    change(r, m, req.body.action, req.body.target, now)
     // Mongoose includes __v in the update predicate. Race losers must refresh.
     await r.save()
-    res.json(present(r, m))
+    res.json(present(r, m, now))
   })
   app.use('/api', (req, res) => res.status(404).json({ error: 'Unknown endpoint.' }))
   app.use(express.static('client/dist'))
