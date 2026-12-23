@@ -285,3 +285,40 @@ completion. Physical attendance is not independently verified.
 Savings are estimates, and the application does not process
 payments. Meeting instructions remain available to authorized
 participants until the host explicitly closes the ride.
+
+### Pre-merge review and refinements
+
+I used Code0 to independently review the implementation
+against the main branch.
+
+The review found no critical, high or medium-severity
+functional defects.
+
+Code0 additionally exercised 840 in-memory fare allocation
+scenarios covering different passenger capacities, request
+ordering and fare remainders.
+
+I approved three follow-up improvements:
+
+- Corrected the README explanation of prospective fares.
+- Added direct regression coverage for estimated savings
+  across mixed booking histories.
+- Strengthened rendered component assertions for participation
+  badges, monetary amounts and price visibility.
+
+### Final independent verification
+
+I reran the complete test suite using Docker MongoDB 7.
+
+- 33 automated tests passed.
+- Zero failures and zero skipped tests.
+- Production build completed successfully.
+- Git whitespace checks passed.
+
+I also inspected the updated ride cards, estimated savings
+display and prospective fare calculations in the browser.
+
+A ride costing ₹210 correctly displayed a prospective
+share of ₹105 for the first passenger joining the host.
+
+The implementation was verified before merging.
